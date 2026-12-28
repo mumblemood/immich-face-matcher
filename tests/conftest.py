@@ -68,3 +68,10 @@ def add_face(pg, person=None, vec=_UNSET, owner=OWNER, asset=None):
     if vec is not None:
         pg.execute('INSERT INTO face_search ("faceId", embedding) VALUES (%s, %s::vector)', (fid, str(vec)))
     return fid, asset
+
+
+@pytest.fixture
+def db(pg):
+    from app.db import ImmichDB
+    from app.schema import detect_schema
+    return ImmichDB(pg, detect_schema(pg), OWNER)
