@@ -1,0 +1,35 @@
+# Beispiel für den Face Matcher.
+#
+# Am einfachsten: den Block unter "services:" in die vorhandene Compose-Datei
+# von Immich kopieren. Dann liegt der Dienst automatisch im selben Netz wie
+# Immich und die Datenbank, und die Namen unten (immich-server, database)
+# stimmen ohne weitere Einstellungen.
+#
+# Soll der Face Matcher in einer eigenen Compose-Datei laufen, die
+# auskommentierten "networks"-Zeilen einschalten und den Netznamen anpassen
+# (anzeigen mit: docker network ls).
+
+services:
+  immich-face-matcher:
+    image: ghcr.io/mumblemood/immich-face-matcher:latest
+    container_name: immich-face-matcher
+    restart: unless-stopped
+    ports:
+      - "8087:8080"          # links: Port auf der NAS, frei wählbar
+    volumes:
+      - ./face-matcher-data:/data
+    environment:
+      IMMICH_URL: http://immich-server:2283
+      IMMICH_API_KEY: HIER_DEN_API_SCHLUESSEL_EINTRAGEN
+      DB_HOST: database
+      DB_PORT: "5432"
+      DB_NAME: immich
+      DB_USER: facematcher
+      DB_PASSWORD: HIER_DAS_PASSWORT_EINTRAGEN
+    # networks:
+    #   - immich
+
+# networks:
+#   immich:
+#     external: true
+#     name: immich_default
