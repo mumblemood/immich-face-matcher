@@ -1,1 +1,58 @@
-<!doctype html><title>Immich Face Matcher</title>
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15171c">
+<title>Immich Face Matcher</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="app">
+  <header class="bar">
+    <p class="count"><span id="count">…</span> <span id="count-label">noch offen</span></p>
+    <button id="undo" class="quiet" type="button" title="Letzte Zuordnung zurücknehmen (Z)">↶ Zurück</button>
+  </header>
+
+  <p id="notice" class="notice" role="alert" hidden></p>
+
+  <section id="work" hidden>
+    <div id="faces" class="faces"></div>
+    <p id="face-label" class="face-label"></p>
+
+    <ol id="suggestions" class="people" aria-label="Vorschläge"></ol>
+    <p id="no-suggestions" class="hint" hidden>Keine passende Person gefunden. Such nach einem Namen oder leg eine neue Person an.</p>
+
+    <input id="search" class="field" type="search" placeholder="Andere Person suchen" autocomplete="off" aria-label="Andere Person suchen">
+
+    <form id="new-form" class="new-form" hidden>
+      <input id="new-name" class="field" type="text" placeholder="Name der neuen Person" autocomplete="off" aria-label="Name der neuen Person">
+      <button class="primary" type="submit">Anlegen</button>
+    </form>
+
+    <div class="actions">
+      <button id="new" type="button">Neue Person</button>
+      <button id="skip" type="button" title="Überspringen (Leertaste)">Überspringen</button>
+    </div>
+  </section>
+
+  <section id="done" class="done" hidden>
+    <h1 id="done-title">Alles erledigt</h1>
+    <p id="done-text">Es gibt keine offenen Gesichter mehr.</p>
+    <button id="show-skipped" class="primary" type="button" hidden></button>
+  </section>
+
+  <footer class="foot">
+    <label class="toggle"><input id="include-skipped" type="checkbox"> Übersprungene zeigen</label>
+    <p class="keys">Tasten: 1–5 zuordnen · Leertaste überspringen · Z zurück</p>
+  </footer>
+</main>
+
+<div id="lightbox" class="lightbox" hidden>
+  <img id="lightbox-img" alt="Ganzes Foto mit markiertem Gesicht">
+  <p class="lightbox-hint">Tippen zum Schließen</p>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
