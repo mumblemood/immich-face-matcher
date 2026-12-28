@@ -83,7 +83,7 @@ with sync_playwright() as p:
     seen_missing = seen_empty = False
     for _ in range(40):
         if page.is_visible("#done"): break
-        page.wait_for_timeout(250)
+        page.wait_for_timeout(400)
         if not page.is_visible("#work"): continue
         if page.locator(".face.missing").count(): seen_missing = True; page.screenshot(path="/tmp/face-matcher-missing.png")
         if page.locator(".person").count() == 0:

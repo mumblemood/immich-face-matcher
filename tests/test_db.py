@@ -112,3 +112,13 @@ def test_search_treats_wildcards_literally(pg, db):
 def test_person_names(pg, db):
     a = add_person(pg, "Anna")
     assert db.person_names([a]) == {a: "Anna"} and db.person_names([]) == {}
+
+
+def test_group_item_finds_one_open_group(pg, db):
+    g = add_person(pg)
+    add_face(pg, g)
+    named = add_person(pg, "Anna")
+    add_face(pg, named)
+    item = db.group_item(g)
+    assert (item.kind, item.id, item.face_count, len(item.samples)) == ("group", g, 1, 1)
+    assert db.group_item(named) is None and db.group_item("kein-uuid") is None

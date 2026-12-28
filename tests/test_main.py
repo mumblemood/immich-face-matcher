@@ -100,7 +100,8 @@ def test_new_person_blank_is_422(client):
 
 def test_undo_roundtrip(client):
     client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
-    assert client.post("/api/undo").json() == {"undone": True, "kind": "face", "id": "f1"}
+    assert client.post("/api/undo").json() == {"undone": True, "kind": "face", "id": "f1",
+                                                 "reopened": {"kind": "group", "id": "new-1"}}
     assert client.post("/api/undo").json() == {"undone": False}
 
 
@@ -186,3 +187,10 @@ def test_failed_start_is_not_retried_on_every_request():
         with pytest.raises(StartupError, match="kaputt"):
             provider()
     assert len(attempts) == 1
+
+
+def test_first_puts_the_reopened_group_at_the_front(client, fakes):
+    fakes.db.items = [Item("group", "big", 9, []), Item("group", "small", 1, [])]
+    ids = [i["id"] for i in client.get("/api/items?first=group:small").json()]
+    assert ids == ["small", "big"]
+    assert [i["id"] for i in client.get("/api/items?first=group:weg").json()] == ["big", "small"]

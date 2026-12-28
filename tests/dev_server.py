@@ -57,7 +57,7 @@ class DevDB(FakeDB):
     def restore(self, group_id: str) -> bool:
         item = self.removed.pop(group_id, None)
         if item is not None:
-            self.items.insert(0, item)
+            self.items.append(item)          # bewusst ans Ende: nach vorn kommt es nur über "first"
         return item is not None or any(i.id == group_id for i in self.items)
 
 
@@ -74,7 +74,7 @@ class DevApi(FakeApi):
             return                                    # Rückgängig: Gesichter zurück in ihre Gruppe
         if person_id.startswith("new-") and person_id not in self._db.names:
             # Rückgängig: das Gesicht taucht als neue namenlose Gruppe wieder auf
-            self._db.items.insert(0, Item("group", person_id, 1, [FaceRef(face_id, "asset-" + face_id)]))
+            self._db.items.append(Item("group", person_id, 1, [FaceRef(face_id, "asset-" + face_id)]))
         else:
             self._db.drop(face_id)
 

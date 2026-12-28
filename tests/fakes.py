@@ -15,6 +15,9 @@ class FakeDB:
     def group_faces(self, person_id, limit=None):
         return [FaceRef(f, "asset-" + f) for f in self.groups.get(person_id, [])][:limit]
 
+    def group_item(self, person_id):
+        return next((i for i in self.items if i.kind == "group" and i.id == person_id), None)
+
     def open_items(self, limit, exclude):
         self.last_exclude = set(exclude)
         return [i for i in self.items if (i.kind, i.id) not in exclude][:limit]
@@ -43,6 +46,7 @@ class FakeApi:
         self.fail_on: tuple | None = None           # z. B. ("reassign_face", "f2")
         self.missing_people: set[str] = set()
         self.missing_assets: set[str] = set()
+        self.gone_faces: set[str] = set()           # Gesichter, die es in Immich nicht mehr gibt
         self.images: dict[str, bytes] = {}
         self._created = 0
 
@@ -56,6 +60,8 @@ class FakeApi:
 
     def reassign_face(self, face_id, person_id):
         self._note("reassign_face", face_id, person_id)
+        if face_id in self.gone_faces:
+            raise ImmichError("Gesicht fehlt", status=404)
 
     def create_person(self, name=""):
         self._note("create_person", name)

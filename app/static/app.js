@@ -2,6 +2,8 @@
 
 const KEEP = 5;        // so viele Einträge werden vorgehalten
 const REFILL_AT = 3;   // darunter wird nachgeladen
+const TAP_GUARD_MS = 300;   // so lange nach einem Wechsel des Eintrags wird kein Zuordnen angenommen
+const RETRY_MS = 4000;      // Pause nach einem fehlgeschlagenen Nachladen
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -27,6 +29,10 @@ const state = {
   searchResults: null,   // Trefferliste der Suche, sonst null
   ready: false,
   generation: 0,         // steigt bei jedem Neuaufbau; veraltete Antworten werden verworfen
+  guardUntil: 0,         // bis dahin werden Zuordnungen ignoriert (Schutz vor Doppeltipp)
+  retryAt: 0,            // frühester Zeitpunkt für das nächste Nachladen nach einem Fehler
+  first: null,           // nach "Zurück": dieser Eintrag soll vorn stehen
+  undoing: false,
 };
 
 const key = (item) => `${item.kind}:${item.id}`;
@@ -74,10 +80,13 @@ function preload(item) {
 
 function refill() {
   if (state.loading || state.exhausted || state.queue.length >= REFILL_AT) return state.loading;
+  if (performance.now() < state.retryAt) return null;
   const generation = state.generation;
+  const first = state.first ? `&first=${encodeURIComponent(state.first)}` : "";
+  state.first = null;
   const exclude = [...state.queue.map(key), ...state.pending.keys(), ...state.seenSkipped].join(",");
   const want = KEEP;
-  const query = `/api/items?limit=${want}&include_skipped=${state.includeSkipped}&exclude=${encodeURIComponent(exclude)}`;
+  const query = `/api/items?limit=${want}&include_skipped=${state.includeSkipped}&exclude=${encodeURIComponent(exclude)}${first}`;
   state.loading = api(query).then((items) => {
     if (generation !== state.generation) return;
     const known = new Set(state.queue.map(key));
@@ -86,7 +95,10 @@ function refill() {
     state.queue.push(...fresh);
     if (items.length < want) state.exhausted = true;
   }).catch((err) => {
-    if (generation === state.generation) showNotice(err.message);
+    if (generation !== state.generation) return;
+    showNotice(err.message);
+    state.retryAt = performance.now() + RETRY_MS;      // nicht sofort wieder anfragen
+    setTimeout(render, RETRY_MS + 50);
   }).finally(() => {
     state.loading = null;
     if (generation === state.generation) render();
@@ -157,6 +169,8 @@ function renderPeople() {
 }
 
 let shownKey = null;
+let searchTimer = null;
+let searchRun = 0;
 
 function render() {
   if (!state.ready) return;
@@ -184,6 +198,9 @@ function render() {
 
   if (shownKey !== key(item)) {
     shownKey = key(item);
+    // Der Eintrag unter dem Finger hat gewechselt: kurz keine Zuordnung annehmen,
+    // damit ein Doppeltipp nicht das nächste Gesicht trifft.
+    state.guardUntil = performance.now() + TAP_GUARD_MS;
     const isGroup = item.kind === "group";
     el.faces.className = "faces " + (isGroup && item.samples.length > 1
       ? "group" + (item.samples.length <= 2 ? " few" : "") : "single");
@@ -208,6 +225,8 @@ function render() {
 }
 
 function resetInputs() {
+  clearTimeout(searchTimer);
+  searchRun += 1;                 // noch laufende Suchanfragen gehören zum alten Eintrag
   el.search.value = "";
   state.searchResults = null;
   el.newForm.hidden = true;
@@ -237,9 +256,11 @@ function submit(item, path, body) {
   return saving;
 }
 
+const guarded = () => performance.now() < state.guardUntil;
+
 function assign(personId) {
   const item = state.queue[0];
-  if (item) submit(item, "/api/assign", { kind: item.kind, id: item.id, person_id: personId });
+  if (item && !guarded()) submit(item, "/api/assign", { kind: item.kind, id: item.id, person_id: personId });
 }
 
 function createPerson(name) {
@@ -256,8 +277,10 @@ function skip() {
   });
 }
 
-async function rebuild() {
+async function rebuild(first = null) {
   state.generation += 1;
+  state.first = first;
+  state.retryAt = 0;
   state.queue = [];
   state.exhausted = false;
   state.loading = null;
@@ -268,6 +291,8 @@ async function rebuild() {
 }
 
 async function undo() {
+  if (state.undoing) return;
+  state.undoing = true;
   el.undo.disabled = true;
   try {
     await Promise.all([...state.pending.values()]);
@@ -276,16 +301,15 @@ async function undo() {
       showNotice("Nichts zum Zurücknehmen.");
       return;
     }
-    await rebuild();
+    await rebuild(result.reopened ? `${result.reopened.kind}:${result.reopened.id}` : null);
   } catch (err) {
     showNotice(`Zurücknehmen fehlgeschlagen: ${err.message}`);
   } finally {
+    state.undoing = false;
     el.undo.disabled = false;
   }
 }
 
-let searchTimer = null;
-let searchRun = 0;
 function onSearch() {
   clearTimeout(searchTimer);
   const q = el.search.value.trim();
@@ -353,6 +377,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   const tag = document.activeElement && document.activeElement.tagName;
+  if (event.repeat) {                       // gehaltene Taste: nie mehrfach zuordnen oder zurücknehmen
+    if (tag !== "INPUT") event.preventDefault();
+    return;
+  }
   if (tag === "INPUT" || event.ctrlKey || event.metaKey || event.altKey || !el.lightbox.hidden) return;
   if (event.key >= "1" && event.key <= "5") {
     const people = currentPeople();

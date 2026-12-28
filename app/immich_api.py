@@ -27,14 +27,22 @@ class ImmichClient:
                               status=response.status_code)
         return response
 
+    def _id(self, method: str, path: str, **kwargs) -> str:
+        response = self._call(method, path, **kwargs)
+        try:
+            return response.json()["id"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ImmichError(f"Unerwartete Antwort von Immich auf {method} {path}") from exc
+
     def me(self) -> str:
-        return self._call("GET", "/users/me").json()["id"]
+        return self._id("GET", "/users/me")
 
     def reassign_face(self, face_id: str, person_id: str) -> None:
-        self._call("PUT", f"/faces/{face_id}", json={"id": person_id})
+        # Immichs Schnittstelle: die Zielperson steht im Pfad, das Gesicht im Body.
+        self._call("PUT", f"/faces/{person_id}", json={"id": face_id})
 
     def create_person(self, name: str = "") -> str:
-        return self._call("POST", "/people", json={"name": name}).json()["id"]
+        return self._id("POST", "/people", json={"name": name})
 
     def rename_person(self, person_id: str, name: str) -> None:
         self._call("PUT", f"/people/{person_id}", json={"name": name})

@@ -174,12 +174,17 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         return {**remaining, "skipped": everything["total"] - remaining["total"]}
 
     @app.get("/api/items")
-    def items(limit: int = 5, exclude: str = "", include_skipped: bool = False):
+    def items(limit: int = 5, exclude: str = "", include_skipped: bool = False, first: str = ""):
         ctx = get_context()
         skip = _parse_exclude(exclude)
         if not include_skipped:
             skip |= ctx.store.skipped()
-        found = ctx.db.open_items(max(1, min(limit, 20)), skip)
+        limit = max(1, min(limit, 20))
+        # "first": eine gerade wieder geöffnete Gruppe (nach Rückgängig) kommt nach vorn
+        front = [item for kind, item_id in _parse_exclude(first) if kind == "group"
+                 for item in [ctx.db.group_item(item_id)] if item is not None][:1]
+        skip |= {(item.kind, item.id) for item in front}
+        found = front + ctx.db.open_items(limit, skip)[: limit - len(front)]
         suggestions = [suggest_for(ctx.db, item) for item in found]
         names = ctx.db.person_names({s.person_id for group in suggestions for s in group})
         return [{
@@ -220,7 +225,9 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         undone = get_context().actions.undo()
         if undone is None:
             return {"undone": False}
-        return {"undone": True, "kind": undone["kind"], "id": undone["item_id"]}
+        reopened = undone["reopened"]
+        return {"undone": True, "kind": undone["kind"], "id": undone["item_id"],
+                "reopened": {"kind": "group", "id": reopened} if reopened else None}
 
     def _face_image(face_id: str, render) -> bytes | None:
         ctx = get_context()

@@ -71,16 +71,41 @@ class Actions:
             action = self._store.last()
             if action is None:
                 return None
+            reopened: str | None
             if action.type == "name":
                 self._api.rename_person(action.target_person_id, "")
+                reopened = action.target_person_id
             else:
-                home: str | None = None
-                for face in action.faces:
-                    if home is None:
-                        prev = face["prev_person_id"]
-                        home = prev if prev and self._api.person_exists(prev) else self._api.create_person("")
-                    self._api.reassign_face(face["face_id"], home)
+                reopened = self._return_faces(action.faces)
                 if action.type == "create":
                     self._api.delete_person(action.target_person_id)
             self._store.remove(action.id)
-            return {"kind": action.kind, "item_id": action.item_id}
+            return {"kind": action.kind, "item_id": action.item_id, "reopened": reopened}
+
+    def _return_faces(self, faces: list[dict]) -> str | None:
+        """Hängt die Gesichter zurück in eine namenlose Gruppe und liefert deren ID.
+
+        Gesichter, die es in Immich nicht mehr gibt (Foto gelöscht), werden übergangen,
+        damit ein solcher Eintrag das Rückgängigmachen nicht dauerhaft blockiert.
+        """
+        home: str | None = None
+        created = False
+        moved = 0
+        for face in faces:
+            if home is None:
+                prev = face["prev_person_id"]
+                if prev and self._api.person_exists(prev):
+                    home = prev
+                else:
+                    home, created = self._api.create_person(""), True
+            try:
+                self._api.reassign_face(face["face_id"], home)
+                moved += 1
+            except ImmichError as exc:
+                if exc.status not in (400, 404):
+                    raise
+        if moved == 0:
+            if created:
+                self._api.delete_person(home)
+            return None if created or home is None else home
+        return home

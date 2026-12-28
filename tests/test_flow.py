@@ -19,7 +19,7 @@ def immich_backed_by(pg) -> ImmichClient:
         parts = request.url.path.split("/")[2:]          # ohne "", "api"
         body = json.loads(request.content) if request.content else {}
         if request.method == "PUT" and parts[0] == "faces":
-            pg.execute('UPDATE asset_face SET "personId" = %s WHERE id = %s', (body["id"], parts[1]))
+            pg.execute('UPDATE asset_face SET "personId" = %s WHERE id = %s', (parts[1], body["id"]))
             return httpx.Response(200, json={})
         if request.method == "POST" and parts == ["people"]:
             pid = str(uuid.uuid4())

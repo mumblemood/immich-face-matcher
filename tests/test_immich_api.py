@@ -26,8 +26,9 @@ def test_me_sends_key_and_returns_id():
 def test_reassign_face():
     api, seen = make(lambda r: httpx.Response(200, json={}))
     api.reassign_face("f1", "p1")
-    assert (seen[0].method, seen[0].url.path) == ("PUT", "/api/faces/f1")
-    assert json.loads(seen[0].content) == {"id": "p1"}
+    # Immich erwartet die Person im Pfad und das Gesicht im Body
+    assert (seen[0].method, seen[0].url.path) == ("PUT", "/api/faces/p1")
+    assert json.loads(seen[0].content) == {"id": "f1"}
 
 
 def test_create_and_rename_person():
@@ -84,3 +85,9 @@ def test_network_error_has_no_status():
     with pytest.raises(ImmichError) as e:
         api.me()
     assert e.value.status is None
+
+
+def test_non_json_answer_is_an_immich_error():
+    api, _ = make(lambda r: httpx.Response(200, text="<html>kein Immich</html>"))
+    with pytest.raises(ImmichError):
+        api.me()

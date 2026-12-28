@@ -84,7 +84,7 @@ class ImmichDB:
         return [i for k, i in exclude if k == kind and is_uuid(i)]
 
     _GROUPS = """
-        SELECT p.id::text, count(*) AS n
+        SELECT p.id::text AS id, count(*) AS n
         FROM {person} p
         JOIN {face} f ON f."personId" = p.id
         JOIN {asset} a ON a.id = f."assetId"
@@ -118,6 +118,16 @@ class ImmichDB:
                              skip=self._ids(exclude, "face"), limit=limit - len(items))
             items += [Item("face", fid, 1, [FaceRef(fid, aid)]) for fid, aid in rows]
         return items
+
+    def group_item(self, person_id: str) -> Item | None:
+        """Die offene Gruppe mit dieser ID, falls es sie (noch) gibt."""
+        if not is_uuid(person_id):
+            return None
+        rows = self._run("SELECT * FROM (" + self._GROUPS + ") g WHERE g.id = %(person)s",
+                         skip=[], person=person_id)
+        if not rows:
+            return None
+        return Item("group", person_id, rows[0][1], self.group_faces(person_id, MAX_SAMPLES))
 
     def group_faces(self, person_id: str, limit: int | None = None) -> list[FaceRef]:
         if not is_uuid(person_id):
