@@ -327,7 +327,7 @@ def test_undo_with_nothing_returns_none(env):
 INFO = FaceInfo("f", "a", None, image_w=1000, image_h=500, x1=400, y1=100, x2=600, y2=300)
 
 def test_crop_box_scales_squares_and_adds_margin():
-    assert crop_box(INFO, 500, 250) == (160, 60, 340, 240)   # Box 200..300/50..150 → Quadrat 100 → +40 je Seite
+    assert crop_box(INFO, 500, 250) == (160, 10, 340, 190)   # Box 200..300/50..150 → Quadrat 100 → +40 je Seite
 
 def test_crop_box_clamped_to_image():
     edge = replace(INFO, x1=0, y1=0, x2=100, y2=100)
