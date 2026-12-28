@@ -1,0 +1,58 @@
+"""Erkennt, wie Immichs Tabellen in dieser Version heißen."""
+from dataclasses import dataclass
+
+
+class SchemaError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Schema:
+    face: str
+    asset: str
+    person: str
+    face_search: str
+    face_has_deleted_at: bool
+    face_has_is_visible: bool
+
+
+FACE_COLUMNS = ["id", "assetId", "personId", "imageWidth", "imageHeight",
+                "boundingBoxX1", "boundingBoxY1", "boundingBoxX2", "boundingBoxY2"]
+REQUIRED = {
+    "asset": ["id", "ownerId", "deletedAt"],
+    "person": ["id", "ownerId", "name", "isHidden"],
+    "face_search": ["faceId", "embedding"],
+}
+
+
+def _columns(conn, table: str) -> set[str] | None:
+    """Spalten der Tabelle im aktuellen search_path, oder None, wenn es sie nicht gibt."""
+    if conn.execute("SELECT to_regclass(%s)", (f'"{table}"',)).fetchone()[0] is None:
+        return None
+    rows = conn.execute(
+        "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(%s) AND attnum > 0 AND NOT attisdropped",
+        (f'"{table}"',),
+    ).fetchall()
+    return {r[0] for r in rows}
+
+
+def _pick(conn, candidates: list[str], required: list[str]) -> tuple[str, set[str]]:
+    for name in candidates:
+        cols = _columns(conn, name)
+        if cols is None:
+            continue
+        missing = [c for c in required if c not in cols]
+        if missing:
+            raise SchemaError(f"Spalte {missing[0]} fehlt in Tabelle {name}")
+        return name, cols
+    raise SchemaError(f"Tabelle {candidates[0]} fehlt")
+
+
+def detect_schema(conn) -> Schema:
+    face, face_cols = _pick(conn, ["asset_face", "asset_faces"], FACE_COLUMNS)
+    asset, _ = _pick(conn, ["asset", "assets"], REQUIRED["asset"])
+    person, _ = _pick(conn, ["person"], REQUIRED["person"])
+    face_search, _ = _pick(conn, ["face_search"], REQUIRED["face_search"])
+    return Schema(face, asset, person, face_search,
+                  face_has_deleted_at="deletedAt" in face_cols,
+                  face_has_is_visible="isVisible" in face_cols)
