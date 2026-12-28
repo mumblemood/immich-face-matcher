@@ -1,0 +1,188 @@
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import FaceRef, Item
+from app.images import ImageCache
+from app.main import StartupError, create_app, fixed_context
+from app.store import LocalStore
+from tests.fakes import FakeApi, FakeDB
+from tests.test_images import INFO, make_jpeg
+
+
+@pytest.fixture
+def fakes(tmp_path):
+    return SimpleNamespace(db=FakeDB(), api=FakeApi(), store=LocalStore(tmp_path / "s.db"),
+                           cache=ImageCache(tmp_path / "crops"))
+
+
+@pytest.fixture
+def client(fakes):
+    return TestClient(create_app(fixed_context(fakes.db, fakes.api, fakes.store, fakes.cache)))
+
+
+@pytest.fixture
+def broken_client():
+    def fail():
+        raise StartupError("Tabelle face_search fehlt")
+
+    return TestClient(create_app(fail))
+
+
+def test_health_ok(client):
+    assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_items_carry_named_suggestions(client, fakes):
+    fakes.db.items = [Item("face", "f1", 1, [FaceRef("f1", "a1")])]
+    fakes.db.neigh["f1"] = [("anna", 0.1)]
+    fakes.db.names = {"anna": "Anna"}
+    assert client.get("/api/items").json() == [{
+        "kind": "face", "id": "f1", "face_count": 1,
+        "samples": [{"face_id": "f1", "asset_id": "a1"}],
+        "suggestions": [{"person_id": "anna", "name": "Anna", "percent": 90}]}]
+
+
+def test_item_without_suggestions_is_still_listed(client, fakes):            # Review Focus 4
+    fakes.db.items = [Item("face", "f1", 1, [FaceRef("f1", "a1")])]
+    assert client.get("/api/items").json()[0]["suggestions"] == []
+
+
+def test_exclude_and_skipped_are_passed_to_db(client, fakes):
+    client.post("/api/skip", json={"kind": "face", "id": "f9"})
+    client.get("/api/items?exclude=group:g1")
+    assert fakes.db.last_exclude == {("group", "g1"), ("face", "f9")}
+    client.get("/api/items?include_skipped=true")
+    assert fakes.db.last_exclude == set()
+
+
+def test_stats_separate_open_and_skipped(client, fakes):
+    fakes.db.items = [Item("group", "g1", 3, []), Item("face", "f1", 1, []), Item("face", "f2", 1, [])]
+    client.post("/api/skip", json={"kind": "face", "id": "f2"})
+    assert client.get("/api/stats").json() == {"groups": 1, "faces": 1, "total": 2, "skipped": 1}
+    client.post("/api/skipped/clear")
+    assert client.get("/api/stats").json()["skipped"] == 0
+
+
+def test_people_search(client, fakes):
+    fakes.db.names = {"p1": "Anna", "p2": "Tom"}
+    assert client.get("/api/people?q=an").json() == [{"id": "p1", "name": "Anna"}]
+
+
+def test_assign_calls_immich(client, fakes):
+    r = client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    assert r.status_code == 200 and "action_id" in r.json()
+    assert fakes.api.calls == [("reassign_face", "f1", "anna")]
+
+
+def test_assign_failure_is_502_with_message(client, fakes):                  # Review Focus 1
+    fakes.api.fail_on = ("reassign_face", "f1")
+    r = client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    assert r.status_code == 502 and "Immich" in r.json()["error"]
+    assert fakes.store.last() is None
+
+
+def test_assign_rejects_unknown_kind(client, fakes):
+    r = client.post("/api/assign", json={"kind": "person", "id": "f1", "person_id": "anna"})
+    assert r.status_code == 422 and "error" in r.json() and fakes.api.calls == []
+
+
+def test_new_person(client, fakes):
+    r = client.post("/api/new-person", json={"kind": "face", "id": "f1", "name": "Lisa"})
+    assert r.json()["person_id"] == "new-1"
+
+
+def test_new_person_blank_is_422(client):
+    r = client.post("/api/new-person", json={"kind": "face", "id": "f1", "name": " "})
+    assert r.status_code == 422 and r.json()["error"] == "Name fehlt"
+
+
+def test_undo_roundtrip(client):
+    client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    assert client.post("/api/undo").json() == {"undone": True, "kind": "face", "id": "f1"}
+    assert client.post("/api/undo").json() == {"undone": False}
+
+
+def test_undo_failure_is_502(client, fakes):
+    client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    fakes.api.fail_on = ("create_person",)
+    assert client.post("/api/undo").status_code == 502
+
+
+def test_crop_is_served_and_cached(client, fakes):
+    fakes.db.faces["f1"] = INFO
+    fakes.api.images["a"] = make_jpeg(500, 250)
+    r = client.get("/api/face/f1/crop.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert "max-age=86400" in r.headers["cache-control"]
+    fakes.api.images.clear()
+    assert client.get("/api/face/f1/crop.jpg").status_code == 200       # aus dem Zwischenspeicher
+
+
+def test_photo_is_not_cached_by_browser(client, fakes):
+    fakes.db.faces["f1"] = INFO
+    fakes.api.images["a"] = make_jpeg(500, 250)
+    r = client.get("/api/face/f1/photo.jpg")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+
+
+def test_missing_preview_gives_404(client, fakes):                           # Review Focus 5
+    fakes.db.faces["f1"] = INFO
+    fakes.api.missing_assets.add("a")
+    assert client.get("/api/face/f1/crop.jpg").status_code == 404
+    assert client.get("/api/face/unbekannt/crop.jpg").status_code == 404
+
+
+def test_unreadable_preview_gives_404(client, fakes):
+    fakes.db.faces["f1"] = INFO
+    fakes.api.images["a"] = b"kein bild"
+    assert client.get("/api/face/f1/crop.jpg").status_code == 404
+
+
+def test_person_thumb(client, fakes):
+    fakes.api.images["p1"] = b"JPG"
+    assert client.get("/api/person/p1/thumb.jpg").content == b"JPG"
+    assert client.get("/api/person/p2/thumb.jpg").status_code == 404
+
+
+def test_startup_failure_reports_via_health(broken_client):                  # Review Focus 2
+    assert broken_client.get("/api/health").json() == {"ok": False, "error": "Tabelle face_search fehlt"}
+    r = broken_client.get("/api/items")
+    assert r.status_code == 503 and r.json() == {"error": "Tabelle face_search fehlt"}
+
+
+def test_index_page_is_served(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+
+
+def test_context_is_retried_after_a_failed_start():
+    from app.main import RetryingContext
+    attempts = []
+
+    def build():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise StartupError("Immich ist nicht erreichbar")
+        return "ctx"
+
+    provider = RetryingContext(build, min_interval=0)
+    with pytest.raises(StartupError):
+        provider()
+    assert provider() == "ctx" and provider() == "ctx" and len(attempts) == 2
+
+
+def test_failed_start_is_not_retried_on_every_request():
+    from app.main import RetryingContext
+    attempts = []
+
+    def build():
+        attempts.append(1)
+        raise StartupError("kaputt")
+
+    provider = RetryingContext(build, min_interval=60)
+    for _ in range(3):
+        with pytest.raises(StartupError, match="kaputt"):
+            provider()
+    assert len(attempts) == 1
