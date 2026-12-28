@@ -9,30 +9,35 @@ from app.actions import Actions
 from app.immich_api import ImmichClient
 from app.store import LocalStore
 from app.suggest import suggest_for
-from tests.conftest import OWNER, add_face, add_person, unit_vec
+from tests.conftest import OWNER, add_face, add_person, face_person_col, person_id_col, shape, unit_vec
 
 
 def immich_backed_by(pg) -> ImmichClient:
     """Bildet die Immich-Schnittstelle nach, indem es die Test-Tabellen direkt ändert."""
 
+    fp, pid_col = face_person_col(pg), person_id_col(pg)
+
     def handle(request: httpx.Request) -> httpx.Response:
         parts = request.url.path.split("/")[2:]          # ohne "", "api"
         body = json.loads(request.content) if request.content else {}
         if request.method == "PUT" and parts[0] == "faces":
-            pg.execute('UPDATE asset_face SET "personId" = %s WHERE id = %s', (parts[1], body["id"]))
+            pg.execute(f'UPDATE asset_face SET "{fp}" = %s WHERE id = %s', (parts[1], body["id"]))
             return httpx.Response(200, json={})
         if request.method == "POST" and parts == ["people"]:
             pid = str(uuid.uuid4())
-            pg.execute('INSERT INTO person (id, "ownerId", name) VALUES (%s, %s, %s)', (pid, OWNER, body["name"]))
+            if shape(pg) == "groups":
+                pg.execute("INSERT INTO person_group (id) VALUES (%s)", (pid,))
+            pg.execute(f'INSERT INTO person ("{pid_col}", "ownerId", name) VALUES (%s, %s, %s)',
+                       (pid, OWNER, body["name"]))
             return httpx.Response(201, json={"id": pid})
         if request.method == "PUT" and parts[0] == "people":
-            pg.execute("UPDATE person SET name = %s WHERE id = %s", (body["name"], parts[1]))
+            pg.execute(f'UPDATE person SET name = %s WHERE "{pid_col}" = %s', (body["name"], parts[1]))
             return httpx.Response(200, json={})
         if request.method == "GET" and parts[0] == "people":
-            found = pg.execute("SELECT 1 FROM person WHERE id = %s", (parts[1],)).fetchone()
+            found = pg.execute(f'SELECT 1 FROM person WHERE "{pid_col}" = %s', (parts[1],)).fetchone()
             return httpx.Response(200 if found else 404, json={})
         if request.method == "DELETE" and parts[0] == "people":
-            pg.execute("DELETE FROM person WHERE id = %s", (parts[1],))
+            pg.execute(f'DELETE FROM person WHERE "{pid_col}" = %s', (parts[1],))
             return httpx.Response(204)
         return httpx.Response(500)
 
@@ -67,7 +72,7 @@ def test_undo_survives_immich_cleaning_up_the_empty_group(pg, db, flow):
     group = add_person(pg)
     add_face(pg, group)
     flow.assign("group", group, anna)
-    pg.execute("DELETE FROM person WHERE id = %s", (group,))      # Immichs nächtliches Aufräumen
+    pg.execute(f'DELETE FROM person WHERE "{person_id_col(pg)}" = %s', (group,))   # Immichs nächtliches Aufräumen
     flow.undo()
     reopened = db.open_items(5, set())
     assert len(reopened) == 1 and reopened[0].kind == "group" and reopened[0].id != group

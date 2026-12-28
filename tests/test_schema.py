@@ -1,12 +1,28 @@
 import pytest
 
 from app.schema import SchemaError, detect_schema
+from tests.conftest import shape
 
 
 def test_detects_v2_names(pg):
     s = detect_schema(pg)
     assert (s.face, s.asset, s.person, s.face_search) == ("asset_face", "asset", "person", "face_search")
     assert s.face_has_deleted_at is True and s.face_has_is_visible is True
+
+
+def test_detects_how_people_are_referenced(pg):
+    s = detect_schema(pg)
+    if shape(pg) == "groups":
+        assert (s.face_person, s.person_id) == ("personGroupId", "personGroupId")
+    else:
+        assert (s.face_person, s.person_id) == ("personId", "id")
+
+
+def test_face_without_any_person_reference_is_named(pg):
+    column = "personGroupId" if shape(pg) == "groups" else "personId"
+    pg.execute(f'ALTER TABLE asset_face DROP COLUMN "{column}"')
+    with pytest.raises(SchemaError, match="personGroupId"):
+        detect_schema(pg)
 
 
 def test_detects_old_plural_names(pg):

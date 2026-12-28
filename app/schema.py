@@ -14,13 +14,19 @@ class Schema:
     face_search: str
     face_has_deleted_at: bool
     face_has_is_visible: bool
+    face_person: str = "personId"     # Spalte am Gesicht, die auf die Person zeigt
+    person_id: str = "id"             # Spalte an der Person, die Immichs Schnittstelle als Personen-ID nutzt
 
 
-FACE_COLUMNS = ["id", "assetId", "personId", "imageWidth", "imageHeight",
+# Ältere Versionen: person.id und asset_face.personId.
+# Neuere Versionen: Personen hängen an einer Gruppe; beide Tabellen nutzen personGroupId.
+PERSON_REFERENCES = ["personGroupId", "personId"]
+PERSON_IDS = ["personGroupId", "id"]
+FACE_COLUMNS = ["id", "assetId", "imageWidth", "imageHeight",
                 "boundingBoxX1", "boundingBoxY1", "boundingBoxX2", "boundingBoxY2"]
 REQUIRED = {
     "asset": ["id", "ownerId", "deletedAt"],
-    "person": ["id", "ownerId", "name", "isHidden"],
+    "person": ["ownerId", "name", "isHidden"],
     "face_search": ["faceId", "embedding"],
 }
 
@@ -51,8 +57,15 @@ def _pick(conn, candidates: list[str], required: list[str]) -> tuple[str, set[st
 def detect_schema(conn) -> Schema:
     face, face_cols = _pick(conn, ["asset_face", "asset_faces"], FACE_COLUMNS)
     asset, _ = _pick(conn, ["asset", "assets"], REQUIRED["asset"])
-    person, _ = _pick(conn, ["person"], REQUIRED["person"])
+    person, person_cols = _pick(conn, ["person"], REQUIRED["person"])
+    face_person = next((c for c in PERSON_REFERENCES if c in face_cols), None)
+    if face_person is None:
+        raise SchemaError(f"Spalte personGroupId (oder personId) fehlt in Tabelle {face}")
+    person_id = next((c for c in PERSON_IDS if c in person_cols), None)
+    if person_id is None:
+        raise SchemaError(f"Spalte personGroupId (oder id) fehlt in Tabelle {person}")
     face_search, _ = _pick(conn, ["face_search"], REQUIRED["face_search"])
     return Schema(face, asset, person, face_search,
                   face_has_deleted_at="deletedAt" in face_cols,
-                  face_has_is_visible="isVisible" in face_cols)
+                  face_has_is_visible="isVisible" in face_cols,
+                  face_person=face_person, person_id=person_id)

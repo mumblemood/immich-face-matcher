@@ -64,6 +64,8 @@ class ImmichDB:
             "asset": sql.Identifier(schema.asset),
             "person": sql.Identifier(schema.person),
             "fs": sql.Identifier(schema.face_search),
+            "fp": sql.Identifier(schema.face_person),
+            "pid": sql.Identifier(schema.person_id),
             "visible": sql.SQL(" AND ".join(visible)),
         }
 
@@ -84,18 +86,18 @@ class ImmichDB:
         return [i for k, i in exclude if k == kind and is_uuid(i)]
 
     _GROUPS = """
-        SELECT p.id::text AS id, count(*) AS n
+        SELECT p.{pid}::text AS id, count(*) AS n
         FROM {person} p
-        JOIN {face} f ON f."personId" = p.id
+        JOIN {face} f ON f.{fp} = p.{pid}
         JOIN {asset} a ON a.id = f."assetId"
         WHERE p."ownerId" = %(owner)s AND p.name = '' AND NOT p."isHidden"
-          AND {visible} AND p.id <> ALL(%(skip)s::uuid[])
-        GROUP BY p.id
+          AND {visible} AND p.{pid} <> ALL(%(skip)s::uuid[])
+        GROUP BY p.{pid}
     """
     _FACES = """
         FROM {face} f
         JOIN {asset} a ON a.id = f."assetId"
-        WHERE f."personId" IS NULL AND {visible} AND f.id <> ALL(%(skip)s::uuid[])
+        WHERE f.{fp} IS NULL AND {visible} AND f.id <> ALL(%(skip)s::uuid[])
     """
 
     def count_open(self, skipped: Iterable[tuple[str, str]] = frozenset()) -> dict:
@@ -108,7 +110,7 @@ class ImmichDB:
     def open_items(self, limit: int, exclude: Iterable[tuple[str, str]]) -> list[Item]:
         exclude = set(exclude)
         items: list[Item] = []
-        rows = self._run(self._GROUPS + " ORDER BY n DESC, p.id LIMIT %(limit)s",
+        rows = self._run(self._GROUPS + " ORDER BY n DESC, p.{pid} LIMIT %(limit)s",
                          skip=self._ids(exclude, "group"), limit=limit)
         for person_id, count in rows:
             items.append(Item("group", person_id, count, self.group_faces(person_id, MAX_SAMPLES)))
@@ -135,7 +137,7 @@ class ImmichDB:
         rows = self._run(
             """SELECT f.id::text, f."assetId"::text
                FROM {face} f JOIN {asset} a ON a.id = f."assetId"
-               WHERE f."personId" = %(person)s::uuid AND {visible}
+               WHERE f.{fp} = %(person)s::uuid AND {visible}
                ORDER BY f.id LIMIT %(limit)s""",
             person=person_id, limit=limit)
         return [FaceRef(f, a) for f, a in rows]
@@ -149,16 +151,16 @@ class ImmichDB:
         if not is_uuid(face_id):
             return []
         rows = self._run(
-            """SELECT f."personId"::text,
+            """SELECT f.{fp}::text,
                       min((fs.embedding <=> (SELECT embedding FROM {fs} WHERE "faceId" = %(face)s::uuid)) + 0) AS d
                FROM {fs} fs
                JOIN {face} f ON f.id = fs."faceId"
-               JOIN {person} p ON p.id = f."personId"
+               JOIN {person} p ON p.{pid} = f.{fp}
                JOIN {asset} a ON a.id = f."assetId"
                WHERE p."ownerId" = %(owner)s AND p.name <> '' AND NOT p."isHidden" AND {visible}
                  AND EXISTS (SELECT 1 FROM {fs} WHERE "faceId" = %(face)s::uuid)
-               GROUP BY f."personId"
-               ORDER BY d, f."personId"
+               GROUP BY f.{fp}
+               ORDER BY d, f.{fp}
                LIMIT %(k)s""",
             face=face_id, k=k)
         return [(p, float(d)) for p, d in rows]
@@ -167,7 +169,7 @@ class ImmichDB:
         if not is_uuid(face_id):
             return None
         rows = self._run(
-            """SELECT f.id::text, f."assetId"::text, f."personId"::text, f."imageWidth", f."imageHeight",
+            """SELECT f.id::text, f."assetId"::text, f.{fp}::text, f."imageWidth", f."imageHeight",
                       f."boundingBoxX1", f."boundingBoxY1", f."boundingBoxX2", f."boundingBoxY2"
                FROM {face} f JOIN {asset} a ON a.id = f."assetId"
                WHERE f.id = %(face)s::uuid AND a."ownerId" = %(owner)s""",
@@ -177,9 +179,9 @@ class ImmichDB:
     def named_people(self, q: str = "", limit: int = 30) -> list[tuple[str, str]]:
         pattern = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         return self._run(
-            """SELECT p.id::text, p.name FROM {person} p
+            """SELECT p.{pid}::text, p.name FROM {person} p
                WHERE p."ownerId" = %(owner)s AND p.name <> '' AND p.name ILIKE %(pattern)s
-               ORDER BY lower(p.name), p.id LIMIT %(limit)s""",
+               ORDER BY lower(p.name), p.{pid} LIMIT %(limit)s""",
             pattern=pattern, limit=limit)
 
     def person_names(self, ids: Iterable[str]) -> dict[str, str]:
@@ -187,5 +189,5 @@ class ImmichDB:
         if not ids:
             return {}
         return dict(self._run(
-            'SELECT p.id::text, p.name FROM {person} p WHERE p.id = ANY(%(ids)s::uuid[]) AND p."ownerId" = %(owner)s',
+            'SELECT p.{pid}::text, p.name FROM {person} p WHERE p.{pid} = ANY(%(ids)s::uuid[]) AND p."ownerId" = %(owner)s',
             ids=ids))
