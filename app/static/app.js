@@ -47,6 +47,16 @@ const state = {
 };
 
 const key = (item) => `${item.kind}:${item.id}`;
+/* Bricht das Skript unerwartet ab, soll die Seite das sagen statt leer zu bleiben. */
+function reportCrash(detail) {
+  const box = document.getElementById("notice");
+  if (!box) return;
+  box.textContent = `${i18n.t("err.crash")} (${detail})`;
+  box.hidden = false;
+}
+window.addEventListener("error", (event) => reportCrash(event.message || "error"));
+window.addEventListener("unhandledrejection", (event) => reportCrash(String((event.reason && event.reason.message) || event.reason)));
+
 const t = (k, params) => i18n.t(k, params);
 const number = (n) => i18n.number(n);
 

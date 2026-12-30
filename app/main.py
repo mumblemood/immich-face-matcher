@@ -1,4 +1,5 @@
 """FastAPI-App: Routen für die Oberfläche."""
+import hashlib
 import threading
 import time
 from collections.abc import Callable
@@ -9,7 +10,7 @@ from typing import Literal
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -335,11 +336,24 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
             return _error(404, "Bild fehlt.", "image_missing")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
+    # Skripte und Stil bekommen die Version in die Adresse und werden bei jedem Aufruf beim Server
+    # nachgefragt. So mischt ein Browser nach einem Update nie altes Skript mit neuer Seite.
+    version = hashlib.sha256(b"".join(path.read_bytes() for path in sorted(STATIC.iterdir()))).hexdigest()[:12]
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("style.css", "i18n.js", "app.js"):
+        page = page.replace(f'"/static/{name}"', f'"/static/{name}?v={version}"')
+
     @app.get("/")
     def index():
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    class FreshStaticFiles(StaticFiles):
+        async def get_response(self, path, scope):
+            response = await super().get_response(path, scope)
+            response.headers["Cache-Control"] = "no-cache"
+            return response
+
+    app.mount("/static", FreshStaticFiles(directory=STATIC), name="static")
     return app
 
 

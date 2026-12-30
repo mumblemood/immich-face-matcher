@@ -307,3 +307,16 @@ def test_warm_up_builds_the_context_right_away_and_survives_failure():
     warm_up(ok).join(2)
     warm_up(broken).join(2)
     assert calls == ["ok", "broken"]
+
+
+def test_page_and_scripts_are_never_served_stale(client):
+    """Ein Handy darf nach einem Update nicht altes Skript mit neuer Seite mischen."""
+    import re
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    urls = re.findall(r'(?:src|href)="(/static/[^"]+)"', page.text)
+    assert len(urls) == 3 and all(re.search(r"\?v=[0-9a-f]{8,}$", u) for u in urls)
+    assert len({u.split("?v=")[1] for u in urls}) == 1
+    for url in urls:
+        r = client.get(url)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
