@@ -164,3 +164,42 @@ die Einrichtung, da Will mit Docker noch nicht routiniert ist.
 - Genaue Formel für Rangfolge und Prozentanzeige.
 - Wie viele Einträge vorab geladen werden.
 - Farben und Feinheiten der Gestaltung im beschriebenen Rahmen.
+
+---
+
+## Nachtrag 30.12.2026: Handy-Ansicht und Relevanz-Filter
+
+Von Will gewünscht, nachdem das Tool auf der NAS lief (17.898 offene Einträge).
+
+### Handy-Ansicht
+
+- Die Seite füllt genau den Bildschirm und scrollt als Ganzes nicht. Öffnet sich
+  die Tastatur, bleiben Eingabefeld und Trefferliste sichtbar; nichts springt.
+- Beispielgesichter stehen in **einer Zeile** (bis zu 6, seitlich wischbar).
+- Es werden **3 Vorschläge** gezeigt (vorher 5), Tasten `1`–`3`.
+- **Neue Person ohne Extra-Knopf:** Ein einziges Eingabefeld am unteren Rand
+  („Name suchen oder neu anlegen“). Beim Tippen ersetzen die Treffer die
+  Vorschläge; als letzte Zeile steht „＋ ‚Name‘ neu anlegen“, sofern es keine
+  Person mit genau diesem Namen gibt. Enter wählt die erste Zeile.
+- Unten fest: Eingabefeld und „Überspringen“.
+- Wird die Seite am Handy versehentlich im Desktop-Modus geladen, vergrößert
+  sie sich passend (Entscheidung von Claude).
+
+### Relevanz-Filter
+
+- Ein Zahnrad öffnet die Einstellungen: mindestens **N Fotos**, an mindestens
+  **N verschiedenen Tagen**, **mindestens X Monate** zwischen ältestem und
+  neuestem Foto der Gruppe.
+- Alle Kriterien müssen erfüllt sein; `0` schaltet ein Kriterium ab.
+  Voreinstellung: alles `0` (nichts ausgeblendet).
+- Nicht relevante Einträge werden nur ausgeblendet, nie verändert. Der Zähler
+  zeigt, wie viele ausgeblendet sind; ein Schalter in den Einstellungen blendet
+  sie ein.
+- Die Einstellung liegt auf der NAS und gilt für alle Geräte.
+- Ein Einzelgesicht zählt als 1 Foto an 1 Tag über 0 Monate.
+- Datum eines Fotos ist Immichs Aufnahmezeit (`localDateTime`).
+- „Übersprungene zeigen“ wandert ebenfalls in die Einstellungen.
+
+Ansätze: Der Filter wird in der Datenbankabfrage angewendet (gewählt), nicht
+im Browser, weil der Browser immer nur wenige Einträge kennt und sonst weder
+Reihenfolge noch Zähler stimmen würden.

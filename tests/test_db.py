@@ -1,3 +1,4 @@
+from app.db import Relevance
 from tests.conftest import OTHER, add_face, add_person, unit_vec
 
 
@@ -122,3 +123,69 @@ def test_group_item_finds_one_open_group(pg, db):
     item = db.group_item(g)
     assert (item.kind, item.id, item.face_count, len(item.samples)) == ("group", g, 1, 1)
     assert db.group_item(named) is None and db.group_item("kein-uuid") is None
+
+
+# --- Relevanz-Filter
+
+def _group(pg, dates, same_asset=False):
+    g = add_person(pg)
+    asset = None
+    for d in dates:
+        _, a = add_face(pg, g, taken=d, asset=asset if same_asset else None)
+        asset = a
+    return g
+
+
+def ids(db, rel):
+    return [i.id for i in db.open_items(20, set(), rel)]
+
+
+def test_no_filter_shows_everything(pg, db):
+    g = _group(pg, ["2020-01-01"])
+    f, _ = add_face(pg)
+    assert ids(db, Relevance()) == [g, f] and ids(db, None) == [g, f]
+
+
+def test_min_photos_counts_photos_not_faces(pg, db):
+    three_photos = _group(pg, ["2020-01-01", "2020-01-01", "2020-01-02"])
+    _group(pg, ["2020-01-01", "2020-01-01", "2020-01-01"], same_asset=True)   # 3 Gesichter, 1 Foto
+    add_face(pg)
+    assert ids(db, Relevance(min_photos=3)) == [three_photos]
+
+
+def test_min_days_counts_distinct_days(pg, db):
+    two_days = _group(pg, ["2020-01-01 08:00", "2020-01-01 20:00", "2020-01-02"])
+    _group(pg, ["2020-01-01 08:00", "2020-01-01 20:00", "2020-01-01 23:00"])
+    assert ids(db, Relevance(min_days=2)) == [two_days]
+
+
+def test_min_months_is_span_between_oldest_and_newest(pg, db):
+    long = _group(pg, ["2020-01-15", "2020-07-15"])
+    _group(pg, ["2020-01-15", "2020-07-14"])                                   # einen Tag zu kurz
+    assert ids(db, Relevance(min_months=6)) == [long]
+
+
+def test_all_criteria_must_hold(pg, db):
+    _group(pg, ["2020-01-01", "2021-01-01"])                                   # lang, aber nur 2 Fotos
+    good = _group(pg, ["2020-01-01", "2020-06-01", "2021-01-01"])
+    assert ids(db, Relevance(min_photos=3, min_days=2, min_months=12)) == [good]
+
+
+def test_single_faces_count_as_one_photo_one_day_zero_months(pg, db):
+    f, _ = add_face(pg)
+    assert ids(db, Relevance(min_photos=1, min_days=1)) == [f]
+    for rel in (Relevance(min_photos=2), Relevance(min_days=2), Relevance(min_months=1)):
+        assert ids(db, rel) == []
+
+
+def test_count_open_respects_filter(pg, db):
+    _group(pg, ["2020-01-01", "2020-01-02"])
+    _group(pg, ["2020-01-01"])
+    add_face(pg)
+    assert db.count_open() == {"groups": 2, "faces": 1, "total": 3}
+    assert db.count_open(relevance=Relevance(min_photos=2)) == {"groups": 1, "faces": 0, "total": 1}
+
+
+def test_group_item_ignores_the_filter(pg, db):
+    g = _group(pg, ["2020-01-01"])
+    assert db.group_item(g).id == g

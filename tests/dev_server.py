@@ -110,6 +110,8 @@ def build():
         else:
             item = Item("face", f"f{n}", 1, [FaceRef(f"f{n}", f"a{n}")])
         db.items.append(item)
+        if item.face_count <= 2:
+            db.irrelevant.add(item.id)                    # ein aktiver Relevanz-Filter blendet diese aus
         for ref in item.samples:
             db.faces[ref.face_id] = FaceInfo(ref.face_id, ref.asset_id, None, 600, 400, 220, 90, 380, 270)
             if n != 10:                                   # Eintrag 10: Bild fehlt

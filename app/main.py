@@ -12,11 +12,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.actions import Actions
 from app.config import ConfigError, load_settings
-from app.db import ImmichDB
+from app.db import ImmichDB, Relevance
 from app.images import ImageCache, face_crop, photo_with_box
 from app.immich_api import ImmichClient, ImmichError
 from app.schema import SchemaError, detect_schema
@@ -126,6 +126,12 @@ class NewPersonBody(ItemRef):
     name: str
 
 
+class RelevanceBody(BaseModel):
+    min_photos: int = Field(ge=0, le=100000, strict=True)
+    min_days: int = Field(ge=0, le=100000, strict=True)
+    min_months: int = Field(ge=0, le=1200, strict=True)
+
+
 def _error(status: int, text: str) -> JSONResponse:
     return JSONResponse({"error": text}, status_code=status)
 
@@ -169,12 +175,28 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
     @app.get("/api/stats")
     def stats():
         ctx = get_context()
-        everything = ctx.db.count_open()
-        remaining = ctx.db.count_open(ctx.store.skipped())
-        return {**remaining, "skipped": everything["total"] - remaining["total"]}
+        relevance = Relevance(**ctx.store.relevance())
+        skipped = ctx.store.skipped()
+        remaining = ctx.db.count_open(skipped, relevance)
+        with_skipped = ctx.db.count_open(frozenset(), relevance)
+        unfiltered = ctx.db.count_open(skipped) if relevance != Relevance() else remaining
+        return {**remaining,
+                "skipped": with_skipped["total"] - remaining["total"],     # übersprungen, aber relevant
+                "hidden": unfiltered["total"] - remaining["total"]}        # vom Relevanz-Filter ausgeblendet
+
+    @app.get("/api/settings")
+    def get_settings():
+        return get_context().store.relevance()
+
+    @app.put("/api/settings")
+    def put_settings(body: RelevanceBody):
+        store = get_context().store
+        store.set_relevance(body.model_dump())
+        return store.relevance()
 
     @app.get("/api/items")
-    def items(limit: int = 5, exclude: str = "", include_skipped: bool = False, first: str = ""):
+    def items(limit: int = 5, exclude: str = "", include_skipped: bool = False, first: str = "",
+              include_irrelevant: bool = False):
         ctx = get_context()
         skip = _parse_exclude(exclude)
         if not include_skipped:
@@ -184,7 +206,8 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         front = [item for kind, item_id in _parse_exclude(first) if kind == "group"
                  for item in [ctx.db.group_item(item_id)] if item is not None][:1]
         skip |= {(item.kind, item.id) for item in front}
-        found = front + ctx.db.open_items(limit, skip)[: limit - len(front)]
+        relevance = None if include_irrelevant else Relevance(**ctx.store.relevance())
+        found = front + ctx.db.open_items(limit, skip, relevance)[: limit - len(front)]
         suggestions = [suggest_for(ctx.db, item) for item in found]
         names = ctx.db.person_names({s.person_id for group in suggestions for s in group})
         return [{

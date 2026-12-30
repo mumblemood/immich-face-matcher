@@ -85,18 +85,28 @@ Falls `docker compose` das Image nicht laden darf („denied“ oder
 
 ## Bedienung
 
+Die Seite füllt am Handy genau den Bildschirm: oben die Gesichter in einer Zeile
+(seitlich wischen), darüber der Zähler, unten die drei besten Vorschläge und
+das Eingabefeld.
+
 | Aktion | Handy | Tastatur |
 |---|---|---|
-| Vorschlag wählen | Zeile antippen | `1` bis `5` |
+| Vorschlag wählen | Zeile antippen | `1` bis `3` |
 | Überspringen | Knopf | Leertaste |
 | Letzte Zuordnung zurücknehmen | „↶ Zurück“ | `Z` |
 | Ganzes Foto ansehen | Gesicht antippen | Klick |
 
-- **Andere Person suchen:** Namen eintippen, Treffer ersetzen die Vorschläge.
-- **Neue Person:** Namen eingeben und „Anlegen“. Eine Gruppe bekommt den Namen;
-  für ein Einzelgesicht wird eine neue Person angelegt.
-- **Überspringen:** Der Eintrag kommt nicht wieder, bis du „Übersprungene
-  zeigen“ einschaltest.
+- **Suchen oder neu anlegen:** Unten einen Namen eintippen. Die Treffer ersetzen
+  die Vorschläge; die letzte Zeile „＋ ‚Name‘ neu anlegen“ legt eine neue Person
+  an (eine Gruppe bekommt den Namen, für ein Einzelgesicht entsteht eine neue
+  Person). Enter wählt die erste Zeile.
+- **Überspringen:** Der Eintrag kommt nicht wieder, bis du in den Einstellungen
+  (Zahnrad) „Übersprungene zeigen“ einschaltest.
+- **Relevanz-Filter (Zahnrad):** Zeigt nur Einträge mit mindestens N Fotos, an
+  mindestens N verschiedenen Tagen und mit mindestens X Monaten zwischen
+  ältestem und neuestem Foto. Alle Bedingungen müssen erfüllt sein, `0` schaltet
+  eine ab. Was nicht relevant ist, wird nur ausgeblendet; der Zähler zeigt, wie
+  viele das sind. Die Einstellung gilt für alle Geräte.
 - Der farbige Balken hinter jedem Vorschlag zeigt die Ähnlichkeit. Die
   Prozentzahl ist eine Orientierung, kein exakter Wert.
 

@@ -11,6 +11,8 @@ class FakeDB:
         self.names: dict[str, str] = {}
         self.faces: dict = {}
         self.last_exclude: set | None = None
+        self.last_relevance = "nie gefragt"
+        self.irrelevant: set[str] = set()           # IDs, die ein aktiver Filter ausblendet
 
     def group_faces(self, person_id, limit=None):
         return [FaceRef(f, "asset-" + f) for f in self.groups.get(person_id, [])][:limit]
@@ -18,12 +20,18 @@ class FakeDB:
     def group_item(self, person_id):
         return next((i for i in self.items if i.kind == "group" and i.id == person_id), None)
 
-    def open_items(self, limit, exclude):
-        self.last_exclude = set(exclude)
-        return [i for i in self.items if (i.kind, i.id) not in exclude][:limit]
+    def _active(self, relevance):
+        return relevance is not None and (relevance.min_photos or relevance.min_days or relevance.min_months)
 
-    def count_open(self, skipped=frozenset()):
-        rest = [i for i in self.items if (i.kind, i.id) not in skipped]
+    def open_items(self, limit, exclude, relevance=None):
+        self.last_exclude = set(exclude)
+        self.last_relevance = relevance
+        hidden = self.irrelevant if self._active(relevance) else set()
+        return [i for i in self.items if (i.kind, i.id) not in exclude and i.id not in hidden][:limit]
+
+    def count_open(self, skipped=frozenset(), relevance=None):
+        hidden = self.irrelevant if self._active(relevance) else set()
+        rest = [i for i in self.items if (i.kind, i.id) not in skipped and i.id not in hidden]
         groups = sum(1 for i in rest if i.kind == "group")
         return {"groups": groups, "faces": len(rest) - groups, "total": len(rest)}
 

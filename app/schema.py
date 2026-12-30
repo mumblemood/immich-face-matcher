@@ -16,12 +16,14 @@ class Schema:
     face_has_is_visible: bool
     face_person: str = "personId"     # Spalte am Gesicht, die auf die Person zeigt
     person_id: str = "id"             # Spalte an der Person, die Immichs Schnittstelle als Personen-ID nutzt
+    asset_date: str = "localDateTime"  # Aufnahmezeit des Fotos (für den Relevanz-Filter)
 
 
 # Ältere Versionen: person.id und asset_face.personId.
 # Neuere Versionen: Personen hängen an einer Gruppe; beide Tabellen nutzen personGroupId.
 PERSON_REFERENCES = ["personGroupId", "personId"]
 PERSON_IDS = ["personGroupId", "id"]
+ASSET_DATES = ["localDateTime", "fileCreatedAt"]
 FACE_COLUMNS = ["id", "assetId", "imageWidth", "imageHeight",
                 "boundingBoxX1", "boundingBoxY1", "boundingBoxX2", "boundingBoxY2"]
 REQUIRED = {
@@ -56,7 +58,10 @@ def _pick(conn, candidates: list[str], required: list[str]) -> tuple[str, set[st
 
 def detect_schema(conn) -> Schema:
     face, face_cols = _pick(conn, ["asset_face", "asset_faces"], FACE_COLUMNS)
-    asset, _ = _pick(conn, ["asset", "assets"], REQUIRED["asset"])
+    asset, asset_cols = _pick(conn, ["asset", "assets"], REQUIRED["asset"])
+    asset_date = next((c for c in ASSET_DATES if c in asset_cols), None)
+    if asset_date is None:
+        raise SchemaError(f"Spalte localDateTime (oder fileCreatedAt) fehlt in Tabelle {asset}")
     person, person_cols = _pick(conn, ["person"], REQUIRED["person"])
     face_person = next((c for c in PERSON_REFERENCES if c in face_cols), None)
     if face_person is None:
@@ -68,4 +73,4 @@ def detect_schema(conn) -> Schema:
     return Schema(face, asset, person, face_search,
                   face_has_deleted_at="deletedAt" in face_cols,
                   face_has_is_visible="isVisible" in face_cols,
-                  face_person=face_person, person_id=person_id)
+                  face_person=face_person, person_id=person_id, asset_date=asset_date)

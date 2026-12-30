@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 KEEP_ACTIONS = 50
+RELEVANCE_KEYS = ("min_photos", "min_days", "min_months")
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,17 @@ class LocalStore:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_id TEXT,"
             " type TEXT, target_person_id TEXT, faces TEXT)")
+
+        self._db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER)")
+
+    def relevance(self) -> dict[str, int]:
+        saved = dict(self._run("SELECT key, value FROM settings"))
+        return {key: int(saved.get(key, 0)) for key in RELEVANCE_KEYS}
+
+    def set_relevance(self, values: dict[str, int]) -> None:
+        for key in RELEVANCE_KEYS:
+            self._run("INSERT INTO settings (key, value) VALUES (?, ?)"
+                      " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, int(values[key])))
 
     def _run(self, query: str, params: tuple = ()) -> list[tuple]:
         with self._lock:

@@ -10,7 +10,8 @@ DIM = 512
 
 # Form bis Immich 2.x: person hat eine eigene id, Gesichter verweisen per "personId"
 DDL = """
-CREATE TABLE asset (id uuid PRIMARY KEY, "ownerId" uuid NOT NULL, "deletedAt" timestamptz);
+CREATE TABLE asset (id uuid PRIMARY KEY, "ownerId" uuid NOT NULL, "deletedAt" timestamptz,
+                    "localDateTime" timestamptz NOT NULL DEFAULT '2020-01-01');
 CREATE TABLE person (id uuid PRIMARY KEY, "ownerId" uuid NOT NULL, name text NOT NULL DEFAULT '',
                      "isHidden" boolean NOT NULL DEFAULT false);
 CREATE TABLE asset_face (id uuid PRIMARY KEY, "assetId" uuid NOT NULL, "personId" uuid,
@@ -23,7 +24,8 @@ CREATE TABLE face_search ("faceId" uuid PRIMARY KEY, embedding vector(512) NOT N
 
 # Neuere Form: Personen hängen an einer person_group; person ist je Besitzer ein Eintrag dazu
 DDL_GROUPS = """
-CREATE TABLE asset (id uuid PRIMARY KEY, "ownerId" uuid NOT NULL, "deletedAt" timestamptz);
+CREATE TABLE asset (id uuid PRIMARY KEY, "ownerId" uuid NOT NULL, "deletedAt" timestamptz,
+                    "localDateTime" timestamptz NOT NULL DEFAULT '2020-01-01');
 CREATE TABLE person_group (id uuid PRIMARY KEY);
 CREATE TABLE person ("ownerId" uuid NOT NULL, "personGroupId" uuid NOT NULL, name text NOT NULL DEFAULT '',
                      "isHidden" boolean NOT NULL DEFAULT false, PRIMARY KEY ("ownerId", "personGroupId"));
@@ -85,11 +87,11 @@ def add_person(pg, name="", hidden=False, owner=OWNER):
 _UNSET = object()
 
 
-def add_face(pg, person=None, vec=_UNSET, owner=OWNER, asset=None):
-    """Legt ein Gesicht an. vec=None heißt: kein Vektor gespeichert."""
+def add_face(pg, person=None, vec=_UNSET, owner=OWNER, asset=None, taken="2020-01-01"):
+    """Legt ein Gesicht an. vec=None heißt: kein Vektor gespeichert. taken: Aufnahmedatum des Fotos."""
     if asset is None:
         asset = str(uuid.uuid4())
-        pg.execute('INSERT INTO asset (id, "ownerId") VALUES (%s, %s)', (asset, owner))
+        pg.execute('INSERT INTO asset (id, "ownerId", "localDateTime") VALUES (%s, %s, %s)', (asset, owner, taken))
     fid = str(uuid.uuid4())
     pg.execute(f'INSERT INTO asset_face (id, "assetId", "{face_person_col(pg)}") VALUES (%s, %s, %s)',
                (fid, asset, person))

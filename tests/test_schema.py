@@ -48,3 +48,12 @@ def test_missing_required_column_is_named(pg):
     pg.execute('ALTER TABLE asset_face DROP COLUMN "boundingBoxX1"')
     with pytest.raises(SchemaError, match="boundingBoxX1"):
         detect_schema(pg)
+
+
+def test_detects_photo_date_column(pg):
+    assert detect_schema(pg).asset_date == "localDateTime"
+    pg.execute('ALTER TABLE asset RENAME COLUMN "localDateTime" TO "fileCreatedAt"')
+    assert detect_schema(pg).asset_date == "fileCreatedAt"
+    pg.execute('ALTER TABLE asset DROP COLUMN "fileCreatedAt"')
+    with pytest.raises(SchemaError, match="localDateTime"):
+        detect_schema(pg)

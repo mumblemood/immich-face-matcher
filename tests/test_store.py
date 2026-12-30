@@ -42,3 +42,10 @@ def test_persists_across_instances(tmp_path):
 
 def test_creates_missing_directory(tmp_path):
     LocalStore(tmp_path / "neu" / "s.db").skip("face", "f")
+
+
+def test_relevance_defaults_to_off_and_persists(tmp_path):
+    s = LocalStore(tmp_path / "s.db")
+    assert s.relevance() == {"min_photos": 0, "min_days": 0, "min_months": 0}
+    s.set_relevance({"min_photos": 5, "min_days": 3, "min_months": 6})
+    assert LocalStore(tmp_path / "s.db").relevance() == {"min_photos": 5, "min_days": 3, "min_months": 6}

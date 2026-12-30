@@ -60,7 +60,7 @@ def test_exclude_and_skipped_are_passed_to_db(client, fakes):
 def test_stats_separate_open_and_skipped(client, fakes):
     fakes.db.items = [Item("group", "g1", 3, []), Item("face", "f1", 1, []), Item("face", "f2", 1, [])]
     client.post("/api/skip", json={"kind": "face", "id": "f2"})
-    assert client.get("/api/stats").json() == {"groups": 1, "faces": 1, "total": 2, "skipped": 1}
+    assert client.get("/api/stats").json() == {"groups": 1, "faces": 1, "total": 2, "skipped": 1, "hidden": 0}
     client.post("/api/skipped/clear")
     assert client.get("/api/stats").json()["skipped"] == 0
 
@@ -194,3 +194,34 @@ def test_first_puts_the_reopened_group_at_the_front(client, fakes):
     ids = [i["id"] for i in client.get("/api/items?first=group:small").json()]
     assert ids == ["small", "big"]
     assert [i["id"] for i in client.get("/api/items?first=group:weg").json()] == ["big", "small"]
+
+
+def test_settings_roundtrip(client):
+    assert client.get("/api/settings").json() == {"min_photos": 0, "min_days": 0, "min_months": 0}
+    r = client.put("/api/settings", json={"min_photos": 5, "min_days": 3, "min_months": 6})
+    assert r.status_code == 200 and r.json() == {"min_photos": 5, "min_days": 3, "min_months": 6}
+    assert client.get("/api/settings").json()["min_days"] == 3
+
+
+def test_settings_reject_nonsense(client):
+    for bad in ({"min_photos": -1, "min_days": 0, "min_months": 0}, {"min_photos": "viele", "min_days": 0, "min_months": 0},
+                {"min_photos": 1}):
+        assert client.put("/api/settings", json=bad).status_code == 422
+    assert client.get("/api/settings").json()["min_photos"] == 0
+
+
+def test_items_apply_the_saved_filter_unless_asked_not_to(client, fakes):
+    fakes.db.items = [Item("group", "wichtig", 9, []), Item("group", "zufall", 1, [])]
+    fakes.db.irrelevant = {"zufall"}
+    client.put("/api/settings", json={"min_photos": 5, "min_days": 0, "min_months": 0})
+    assert [i["id"] for i in client.get("/api/items").json()] == ["wichtig"]
+    assert fakes.db.last_relevance.min_photos == 5
+    assert [i["id"] for i in client.get("/api/items?include_irrelevant=true").json()] == ["wichtig", "zufall"]
+
+
+def test_stats_report_how_many_are_hidden_by_the_filter(client, fakes):
+    fakes.db.items = [Item("group", "wichtig", 9, []), Item("group", "zufall", 1, []), Item("face", "f", 1, [])]
+    fakes.db.irrelevant = {"zufall", "f"}
+    assert client.get("/api/stats").json() == {"groups": 2, "faces": 1, "total": 3, "skipped": 0, "hidden": 0}
+    client.put("/api/settings", json={"min_photos": 2, "min_days": 0, "min_months": 0})
+    assert client.get("/api/stats").json() == {"groups": 1, "faces": 0, "total": 1, "skipped": 0, "hidden": 2}

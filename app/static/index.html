@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#15171c">
 <title>Immich Face Matcher</title>
 <link rel="stylesheet" href="/static/style.css">
@@ -10,43 +10,55 @@
 <body>
 <main id="app">
   <header class="bar">
-    <p class="count"><span id="count">…</span> <span id="count-label">noch offen</span></p>
+    <p class="count"><span id="count">…</span> offen<span id="hidden-count" class="hidden-count" hidden></span></p>
+    <button id="open-settings" class="quiet icon" type="button" aria-label="Einstellungen" title="Einstellungen">⚙</button>
     <button id="undo" class="quiet" type="button" title="Letzte Zuordnung zurücknehmen (Z)">↶ Zurück</button>
   </header>
 
   <p id="notice" class="notice" role="alert" hidden></p>
 
-  <section id="work" hidden>
+  <section id="work" class="work" hidden>
     <div id="faces" class="faces"></div>
     <p id="face-label" class="face-label"></p>
-
     <ol id="suggestions" class="people" aria-label="Vorschläge"></ol>
-    <p id="no-suggestions" class="hint" hidden>Keine passende Person gefunden. Such nach einem Namen oder leg eine neue Person an.</p>
-
-    <input id="search" class="field" type="search" placeholder="Andere Person suchen" autocomplete="off" aria-label="Andere Person suchen">
-
-    <form id="new-form" class="new-form" hidden>
-      <input id="new-name" class="field" type="text" placeholder="Name der neuen Person" autocomplete="off" aria-label="Name der neuen Person">
-      <button class="primary" type="submit">Anlegen</button>
-    </form>
-
-    <div class="actions">
-      <button id="new" type="button">Neue Person</button>
-      <button id="skip" type="button" title="Überspringen (Leertaste)">Überspringen</button>
-    </div>
+    <p id="no-suggestions" class="hint" hidden></p>
   </section>
 
   <section id="done" class="done" hidden>
     <h1 id="done-title">Alles erledigt</h1>
     <p id="done-text">Es gibt keine offenen Gesichter mehr.</p>
     <button id="show-skipped" class="primary" type="button" hidden></button>
+    <button id="show-hidden" type="button" hidden></button>
   </section>
 
-  <footer class="foot">
-    <label class="toggle"><input id="include-skipped" type="checkbox"> Übersprungene zeigen</label>
-    <p class="keys">Tasten: 1–5 zuordnen · Leertaste überspringen · Z zurück</p>
+  <footer id="dock" class="dock" hidden>
+    <form id="search-form" class="search-form">
+      <input id="search" class="field" type="text" enterkeyhint="done" autocapitalize="words" autocomplete="off"
+             placeholder="Suchen oder neu" aria-label="Name suchen oder neu anlegen">
+    </form>
+    <button id="skip" type="button" title="Überspringen (Leertaste)">Überspringen</button>
   </footer>
 </main>
+
+<dialog id="settings" class="settings">
+  <form id="settings-form" method="dialog">
+    <h2>Welche Einträge sind relevant?</h2>
+    <p class="hint">Alle Bedingungen müssen erfüllt sein. 0 schaltet eine Bedingung ab. Was nicht relevant ist, wird nur ausgeblendet.</p>
+    <label class="number">Mindestens so viele Fotos
+      <input id="min-photos" type="number" inputmode="numeric" min="0" max="100000" step="1" required></label>
+    <label class="number">An mindestens so vielen verschiedenen Tagen
+      <input id="min-days" type="number" inputmode="numeric" min="0" max="100000" step="1" required></label>
+    <label class="number">Mindestens so viele Monate zwischen ältestem und neuestem Foto
+      <input id="min-months" type="number" inputmode="numeric" min="0" max="1200" step="1" required></label>
+    <label class="toggle"><input id="include-irrelevant" type="checkbox"> Ausgeblendete trotzdem zeigen</label>
+    <label class="toggle"><input id="include-skipped" type="checkbox"> Übersprungene zeigen</label>
+    <p class="keys">Tasten: 1–3 zuordnen · Leertaste überspringen · Z zurück</p>
+    <div class="dialog-actions">
+      <button id="settings-cancel" type="button">Abbrechen</button>
+      <button id="settings-save" class="primary" type="submit">Speichern</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="lightbox" class="lightbox" hidden>
   <img id="lightbox-img" alt="Ganzes Foto mit markiertem Gesicht">

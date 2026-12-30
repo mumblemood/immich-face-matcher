@@ -39,6 +39,24 @@ class FaceInfo:
     y2: int
 
 
+@dataclass(frozen=True)
+class Relevance:
+    """Ab wann ein offener Eintrag gezeigt wird. 0 schaltet ein Kriterium ab."""
+    min_photos: int = 0     # so viele verschiedene Fotos
+    min_days: int = 0       # an so vielen verschiedenen Tagen
+    min_months: int = 0     # so viele Monate zwischen ältestem und neuestem Foto
+
+    def params(self) -> dict:
+        return {
+            "min_photos": self.min_photos, "min_days": self.min_days, "min_months": self.min_months,
+            # ein Einzelgesicht ist 1 Foto an 1 Tag über 0 Monate
+            "singles": self.min_photos <= 1 and self.min_days <= 1 and self.min_months <= 0,
+        }
+
+
+NO_FILTER = Relevance()
+
+
 def is_uuid(value: str) -> bool:
     try:
         uuid.UUID(str(value))
@@ -66,6 +84,7 @@ class ImmichDB:
             "fs": sql.Identifier(schema.face_search),
             "fp": sql.Identifier(schema.face_person),
             "pid": sql.Identifier(schema.person_id),
+            "adate": sql.Identifier(schema.asset_date),
             "visible": sql.SQL(" AND ".join(visible)),
         }
 
@@ -93,31 +112,38 @@ class ImmichDB:
         WHERE p."ownerId" = %(owner)s AND p.name = '' AND NOT p."isHidden"
           AND {visible} AND p.{pid} <> ALL(%(skip)s::uuid[])
         GROUP BY p.{pid}
+        HAVING count(DISTINCT f."assetId") >= %(min_photos)s
+           AND count(DISTINCT (a.{adate} AT TIME ZONE 'UTC')::date) >= %(min_days)s
+           AND max(a.{adate}) >= min(a.{adate}) + make_interval(months => %(min_months)s)
     """
     _FACES = """
         FROM {face} f
         JOIN {asset} a ON a.id = f."assetId"
-        WHERE f.{fp} IS NULL AND {visible} AND f.id <> ALL(%(skip)s::uuid[])
+        WHERE f.{fp} IS NULL AND {visible} AND f.id <> ALL(%(skip)s::uuid[]) AND %(singles)s
     """
 
-    def count_open(self, skipped: Iterable[tuple[str, str]] = frozenset()) -> dict:
+    def count_open(self, skipped: Iterable[tuple[str, str]] = frozenset(),
+                   relevance: Relevance | None = None) -> dict:
         skipped = set(skipped)
+        rel = (relevance or NO_FILTER).params()
         groups = self._run("SELECT count(*) FROM (" + self._GROUPS + ") g",
-                           skip=self._ids(skipped, "group"))[0][0]
-        faces = self._run("SELECT count(*) " + self._FACES, skip=self._ids(skipped, "face"))[0][0]
+                           skip=self._ids(skipped, "group"), **rel)[0][0]
+        faces = self._run("SELECT count(*) " + self._FACES, skip=self._ids(skipped, "face"), **rel)[0][0]
         return {"groups": groups, "faces": faces, "total": groups + faces}
 
-    def open_items(self, limit: int, exclude: Iterable[tuple[str, str]]) -> list[Item]:
+    def open_items(self, limit: int, exclude: Iterable[tuple[str, str]],
+                   relevance: Relevance | None = None) -> list[Item]:
         exclude = set(exclude)
+        rel = (relevance or NO_FILTER).params()
         items: list[Item] = []
         rows = self._run(self._GROUPS + " ORDER BY n DESC, p.{pid} LIMIT %(limit)s",
-                         skip=self._ids(exclude, "group"), limit=limit)
+                         skip=self._ids(exclude, "group"), limit=limit, **rel)
         for person_id, count in rows:
             items.append(Item("group", person_id, count, self.group_faces(person_id, MAX_SAMPLES)))
         if len(items) < limit:
             rows = self._run('SELECT f.id::text, f."assetId"::text ' + self._FACES
                              + " ORDER BY f.id LIMIT %(limit)s",
-                             skip=self._ids(exclude, "face"), limit=limit - len(items))
+                             skip=self._ids(exclude, "face"), limit=limit - len(items), **rel)
             items += [Item("face", fid, 1, [FaceRef(fid, aid)]) for fid, aid in rows]
         return items
 
@@ -126,7 +152,7 @@ class ImmichDB:
         if not is_uuid(person_id):
             return None
         rows = self._run("SELECT * FROM (" + self._GROUPS + ") g WHERE g.id = %(person)s",
-                         skip=[], person=person_id)
+                         skip=[], person=person_id, **NO_FILTER.params())
         if not rows:
             return None
         return Item("group", person_id, rows[0][1], self.group_faces(person_id, MAX_SAMPLES))
