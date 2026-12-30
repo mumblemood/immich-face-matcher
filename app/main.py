@@ -343,6 +343,22 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
     return app
 
 
+def warm_up(get_context: Callable[[], Context]) -> threading.Thread:
+    """Baut den Kontext schon beim Start des Containers, damit das Einlesen nicht erst
+    beginnt, wenn jemand die Seite öffnet. Scheitert es, versucht es der nächste Aufruf erneut."""
+    def run():
+        try:
+            get_context()
+        except StartupError:
+            pass
+
+    thread = threading.Thread(target=run, name="warm-up", daemon=True)
+    thread.start()
+    return thread
+
+
 def build_app() -> FastAPI:
     """Einstiegspunkt für uvicorn: `uvicorn app.main:build_app --factory`."""
-    return create_app(RetryingContext(build_context_from_env))
+    provider = RetryingContext(build_context_from_env)
+    warm_up(provider)
+    return create_app(provider)

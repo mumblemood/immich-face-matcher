@@ -291,3 +291,19 @@ def test_undoing_a_created_person_removes_it_too(client, fakes):
     fakes.catalog.calls.clear()
     client.post("/api/undo")
     assert fakes.catalog.calls == [("unlearn", ("face", "f1")), ("drop_person", "new-1"), ("reopen", "new-2")]
+
+
+def test_warm_up_builds_the_context_right_away_and_survives_failure():
+    from app.main import warm_up
+    calls = []
+
+    def ok():
+        calls.append("ok")
+
+    def broken():
+        calls.append("broken")
+        raise StartupError("Immich schläft noch")
+
+    warm_up(ok).join(2)
+    warm_up(broken).join(2)
+    assert calls == ["ok", "broken"]
