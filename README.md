@@ -119,6 +119,12 @@ field at the bottom.
 
 ### Good to know
 
+- **After a restart** the tool reads everything it needs from Immich once and
+  shows what it is doing. Depending on the size of your library this takes from
+  a few seconds to a few minutes; after that there is no waiting.
+- **Changes made in Immich itself** (new uploads, people named there) show up in
+  the tool within about 20 minutes, or right after restarting the container.
+
 - **Undo for single faces:** Immich cannot set a face back to "no person". A
   single face you undo therefore ends up in a new unnamed group and reappears
   in the queue that way.

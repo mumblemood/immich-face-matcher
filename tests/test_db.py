@@ -189,3 +189,31 @@ def test_count_open_respects_filter(pg, db):
 def test_group_item_ignores_the_filter(pg, db):
     g = _group(pg, ["2020-01-01"])
     assert db.group_item(g).id == g
+
+
+# --- Bausteine für den Katalog
+
+def test_group_stats_single_faces_and_embeddings(pg, db):
+    g = add_person(pg)
+    f1, a1 = add_face(pg, g, taken="2020-01-01 10:00")
+    add_face(pg, g, taken="2020-03-01", asset=None)
+    single, single_asset = add_face(pg, vec=unit_vec(4))
+    [stat] = db.group_stats()
+    assert (stat.id, stat.faces, stat.photos, stat.days) == (g, 2, 2, 2)
+    assert (stat.first.month, stat.last.month) == (1, 3)
+    assert db.group_stat(g) == stat and db.group_stat(single) is None
+    assert [(r.face_id, r.asset_id) for r in db.single_faces()] == [(single, single_asset)]
+    vectors = db.embeddings([single, "00000000-0000-0000-0000-00000000dead", "kein-uuid"])
+    assert list(vectors) == [single] and len(vectors[single]) == 512 and vectors[single][4] == 1.0
+
+
+def test_exemplar_faces_only_from_visible_named_people(pg, db):
+    anna = add_person(pg, "Anna")
+    faces = {add_face(pg, anna, unit_vec(i))[0] for i in range(4)}
+    add_face(pg, anna, vec=None)                                   # ohne Vektor: kein Vergleichsgesicht
+    add_face(pg, add_person(pg), unit_vec(9))                      # namenlos
+    add_face(pg, add_person(pg, "Versteckt", hidden=True), unit_vec(9))
+    add_face(pg, add_person(pg, "Fremd", owner=OTHER), unit_vec(9), owner=OTHER)
+    rows = db.exemplar_faces(3)
+    assert len(rows) == 3 and {p for p, _ in rows} == {anna} and {f for _, f in rows} <= faces
+    assert len(db.exemplar_faces(10)) == 4

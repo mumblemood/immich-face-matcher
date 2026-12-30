@@ -80,7 +80,8 @@ class Actions:
                 if action.type == "create":
                     self._api.delete_person(action.target_person_id)
             self._store.remove(action.id)
-            return {"kind": action.kind, "item_id": action.item_id, "reopened": reopened}
+            return {"kind": action.kind, "item_id": action.item_id, "reopened": reopened,
+                    "type": action.type, "target": action.target_person_id}
 
     def _return_faces(self, faces: list[dict]) -> str | None:
         """Hängt die Gesichter zurück in eine namenlose Gruppe und liefert deren ID.

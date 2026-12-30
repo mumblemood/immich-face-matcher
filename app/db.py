@@ -1,5 +1,8 @@
 """Leseabfragen gegen Immichs Datenbank. Hier wird nie geschrieben."""
+import json
+import logging
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -10,6 +13,8 @@ from psycopg import sql
 from app.schema import Schema
 
 MAX_SAMPLES = 6
+SLOW_QUERY_SECONDS = 2.0
+log = logging.getLogger("face_matcher.db")
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,17 @@ class Item:
     id: str            # Personen-ID (Gruppe) bzw. Gesichts-ID
     face_count: int
     samples: list[FaceRef]
+
+
+@dataclass(frozen=True)
+class GroupStat:
+    """Kennzahlen einer offenen Gruppe, aus denen sich Reihenfolge und Relevanz ergeben."""
+    id: str
+    faces: int
+    photos: int
+    days: int
+    first: object      # Aufnahmezeit des ältesten Fotos (datetime)
+    last: object       # ... des neuesten
 
 
 @dataclass(frozen=True)
@@ -91,6 +107,7 @@ class ImmichDB:
     def _run(self, query: str, **params) -> list[tuple]:
         params["owner"] = self._owner
         composed = sql.SQL(query).format(**self._names)
+        started = time.monotonic()
         with self._lock:
             try:
                 return self._conn.execute(composed, params).fetchall()
@@ -99,6 +116,10 @@ class ImmichDB:
                     raise
                 self._conn = self._reconnect()
                 return self._conn.execute(composed, params).fetchall()
+            finally:
+                took = time.monotonic() - started
+                if took > SLOW_QUERY_SECONDS:
+                    log.warning("Langsame Abfrage (%.1f s): %s", took, " ".join(query.split())[:160])
 
     @staticmethod
     def _ids(exclude: Iterable[tuple[str, str]], kind: str) -> list[str]:
@@ -146,6 +167,61 @@ class ImmichDB:
                              skip=self._ids(exclude, "face"), limit=limit - len(items), **rel)
             items += [Item("face", fid, 1, [FaceRef(fid, aid)]) for fid, aid in rows]
         return items
+
+    # --- Bausteine für den Katalog (app/catalog.py), der alles Offene im Speicher hält ---
+
+    _GROUP_STATS = """
+        SELECT p.{pid}::text, count(*), count(DISTINCT f."assetId"),
+               count(DISTINCT (a.{adate} AT TIME ZONE 'UTC')::date), min(a.{adate}), max(a.{adate})
+        FROM {person} p
+        JOIN {face} f ON f.{fp} = p.{pid}
+        JOIN {asset} a ON a.id = f."assetId"
+        WHERE p."ownerId" = %(owner)s AND p.name = '' AND NOT p."isHidden" AND {visible}
+    """
+
+    def group_stats(self) -> list[GroupStat]:
+        """Alle offenen Gruppen mit ihren Kennzahlen, in einer einzigen Abfrage."""
+        return [GroupStat(*row) for row in self._run(self._GROUP_STATS + " GROUP BY p.{pid}")]
+
+    def group_stat(self, person_id: str) -> GroupStat | None:
+        if not is_uuid(person_id):
+            return None
+        rows = self._run(self._GROUP_STATS + " AND p.{pid} = %(person)s::uuid GROUP BY p.{pid}", person=person_id)
+        return GroupStat(*rows[0]) if rows else None
+
+    def single_faces(self) -> list[FaceRef]:
+        """Alle offenen Einzelgesichter, nach ID sortiert."""
+        rows = self._run(
+            """SELECT f.id::text, f."assetId"::text
+               FROM {face} f JOIN {asset} a ON a.id = f."assetId"
+               WHERE f.{fp} IS NULL AND {visible} ORDER BY f.id""")
+        return [FaceRef(f, a) for f, a in rows]
+
+    def exemplar_faces(self, per_person: int) -> list[tuple[str, str]]:
+        """Je benannter, sichtbarer Person bis zu per_person Gesichter als (person_id, face_id).
+
+        Die Auswahl ist zufällig gestreut, aber bei jedem Lauf dieselbe (Sortierung nach Hash der ID).
+        """
+        return self._run(
+            """SELECT person, face FROM (
+                 SELECT f.{fp}::text AS person, f.id::text AS face,
+                        row_number() OVER (PARTITION BY f.{fp} ORDER BY md5(f.id::text)) AS pos
+                 FROM {face} f
+                 JOIN {person} p ON p.{pid} = f.{fp}
+                 JOIN {asset} a ON a.id = f."assetId"
+                 WHERE p."ownerId" = %(owner)s AND p.name <> '' AND NOT p."isHidden" AND {visible}
+                   AND EXISTS (SELECT 1 FROM {fs} fs WHERE fs."faceId" = f.id)
+               ) ranked WHERE pos <= %(per_person)s ORDER BY person, face""",
+            per_person=per_person)
+
+    def embeddings(self, face_ids: Iterable[str]) -> dict[str, list[float]]:
+        """Die Vektoren der genannten Gesichter. Gesichter ohne Vektor fehlen im Ergebnis."""
+        ids = [i for i in face_ids if is_uuid(i)]
+        if not ids:
+            return {}
+        rows = self._run('SELECT fs."faceId"::text, fs.embedding::text FROM {fs} fs WHERE fs."faceId" = ANY(%(ids)s::uuid[])',
+                         ids=ids)
+        return {face_id: json.loads(text) for face_id, text in rows}
 
     def group_item(self, person_id: str) -> Item | None:
         """Die offene Gruppe mit dieser ID, falls es sie (noch) gibt."""

@@ -15,7 +15,7 @@ from app.images import ImageCache
 from app.immich_api import ImmichError
 from app.main import create_app, fixed_context
 from app.store import LocalStore
-from tests.fakes import FakeApi, FakeDB
+from tests.fakes import FakeApi, FakeCatalog, FakeDB
 
 PEOPLE = {"p-anna": "Anna", "p-hans": "Opa Hans", "p-lisa": "Lisa", "p-tom": "Tom",
           "p-maria": "Maria Katharina von Hohenfels-Wittgenstein", "p-fail": "Immich-Fehler (Test)"}
@@ -119,7 +119,8 @@ def build():
             if n != 9:                                    # Eintrag 9: keine Vorschläge
                 db.neigh[ref.face_id] = ranked[n % 2:] if n % 3 else ranked
     tmp = Path(tempfile.mkdtemp(prefix="face-matcher-dev-"))
-    return create_app(fixed_context(db, api, LocalStore(tmp / "dev.db"), ImageCache(tmp / "crops")))
+    return create_app(fixed_context(db, api, LocalStore(tmp / "dev.db"), ImageCache(tmp / "crops"),
+                                    FakeCatalog(db)))
 
 
 if __name__ == "__main__":

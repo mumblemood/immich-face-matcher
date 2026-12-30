@@ -11,6 +11,7 @@ const BASE_FONT_PX = 17;
 const $ = (id) => document.getElementById(id);
 const el = {
   count: $("count"), hiddenCount: $("hidden-count"), undo: $("undo"), notice: $("notice"),
+  loading: $("loading"), loadingText: $("loading-text"), loadingBar: $("loading-bar"), loadingHint: $("loading-hint"),
   work: $("work"), faces: $("faces"), faceLabel: $("face-label"),
   suggestions: $("suggestions"), noSuggestions: $("no-suggestions"),
   dock: $("dock"), searchForm: $("search-form"), search: $("search"), skip: $("skip"),
@@ -224,6 +225,21 @@ function renderPeople() {
   el.noSuggestions.hidden = list.length > 0;
 }
 
+/* Ladeanzeige. status: Antwort von /api/status beim ersten Einlesen, oder null beim Nachladen. */
+function showLoading(status) {
+  el.loading.hidden = false;
+  el.work.hidden = true;
+  el.dock.hidden = true;
+  el.done.hidden = true;
+  const progress = status && status.phase === "people" && status.total > 0;
+  el.loadingText.textContent = !status ? t("load.items")
+    : progress ? t("load.peopleProgress", { done: number(status.done), total: number(status.total) })
+    : t(i18n.has(`load.${status.phase}`) ? `load.${status.phase}` : "load.waiting");
+  el.loadingBar.hidden = !progress;
+  if (progress) el.loadingBar.value = Math.round(100 * status.done / status.total);
+  el.loadingHint.hidden = !status;
+}
+
 let shownKey = null;
 let searchTimer = null;
 let searchRun = 0;
@@ -234,6 +250,8 @@ function render() {
   if (!item) {
     shownKey = null;
     const busy = state.loading !== null || !state.exhausted;
+    if (busy) showLoading(null);
+    else el.loading.hidden = true;
     el.work.hidden = true;
     el.dock.hidden = true;
     el.done.hidden = busy;
@@ -251,6 +269,7 @@ function render() {
     return;
   }
   el.done.hidden = true;
+  el.loading.hidden = true;
   el.work.hidden = false;
   el.dock.hidden = false;
 
@@ -513,9 +532,21 @@ async function start() {
   el.notice.hidden = true;
   el.undo.hidden = false;
   el.openSettings.hidden = false;
+  await waitUntilLoaded();
   state.ready = true;
   render();
   refreshStats();
+}
+
+/* Nach einem Neustart liest der Server erst alles aus Immich ein. Solange zeigt die Seite, was geschieht. */
+async function waitUntilLoaded() {
+  for (;;) {
+    let status = null;
+    try { status = await api("/api/status"); } catch (err) { /* gleich noch einmal */ }
+    if (status && status.ready) return;
+    showLoading(status || { phase: "waiting" });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
 }
 
 start();

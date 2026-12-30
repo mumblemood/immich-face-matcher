@@ -95,3 +95,54 @@ class FakeApi:
         if person_id in self.missing_people or person_id not in self.images:
             raise ImmichError("fehlt", status=404)
         return self.images[person_id]
+
+
+class FakeCatalog:
+    """Katalog-Ersatz für die Routen-Tests: reicht an die FakeDB durch und merkt sich Aufrufe."""
+
+    def __init__(self, db):
+        self._db = db
+        self.is_ready = True
+        self.progress = {"phase": "ready", "done": 0, "total": 0}
+        self.calls: list[tuple] = []
+
+    @property
+    def ready(self):
+        return self.is_ready
+
+    def status(self):
+        return {"ready": self.is_ready, **self.progress}
+
+    def open_items(self, limit, exclude, relevance=None):
+        return self._db.open_items(limit, exclude, relevance)
+
+    def count_open(self, skipped=frozenset(), relevance=None):
+        return self._db.count_open(skipped, relevance)
+
+    def group_item(self, person_id):
+        return self._db.group_item(person_id)
+
+    def suggest_many(self, items):
+        from app.suggest import rank
+        return [rank([self._db.neighbors(ref.face_id) for ref in item.samples[:5]]) for item in items]
+
+    def name(self, person_id):
+        return self._db.names.get(person_id)
+
+    def sample_faces(self, kind, item_id):
+        return [item_id] if kind == "face" else list(self._db.groups.get(item_id, []))
+
+    def forget(self, kind, item_id):
+        self.calls.append(("forget", kind, item_id))
+
+    def learn(self, person_id, face_ids, source, name=None):
+        self.calls.append(("learn", person_id, list(face_ids), source, name))
+
+    def unlearn(self, source):
+        self.calls.append(("unlearn", source))
+
+    def drop_person(self, person_id):
+        self.calls.append(("drop_person", person_id))
+
+    def reopen(self, person_id):
+        self.calls.append(("reopen", person_id))

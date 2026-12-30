@@ -200,3 +200,28 @@ Requested by Will.
 - Error messages from the server carry a code, and the page translates them.
   The German text remains in the response as a fallback and for the logs.
 - README, Compose example and this design document are in English.
+
+## Addendum 30 Dec 2026: start-up speed and loading display
+
+Reported by Will: after a restart the page stayed empty for minutes.
+
+- Cause: every page of the queue was computed directly in the database. For each
+  suggestion the database read the vectors of all faces of all named people.
+  Measured on a test library (57,000 faces, 15,000 of them named): 2.3 s for the
+  suggestions of five entries on a fast machine with a warm cache; on a NAS after
+  a restart this turns into minutes.
+- Fix: a **catalog in memory** (`app/catalog.py`). At start-up the tool reads once
+  all open groups with their key figures, all open single faces, and up to 40
+  comparison faces per named person. Order, counters, relevance filter and
+  suggestions then come from memory (same test library: 0.4 s to load once,
+  0.01 s for the suggestions of five entries).
+- The catalog is updated on every assignment, new person and undo, and re-read
+  from Immich in the background every 20 minutes, so changes made in Immich
+  itself show up with that delay.
+- Suggestions now compare against up to 40 faces per named person instead of all
+  of them (decision by Claude; keeps memory and loading time bounded).
+- **Loading display:** while the catalog is being read, the page says what is
+  happening ("Counting open groups …", "Reading known people: 1,200 of 3,000
+  faces" with a progress bar). While further entries are being fetched it shows
+  "Loading the next faces …" instead of an empty page.
+- Database queries that take longer than 2 seconds are written to the log.

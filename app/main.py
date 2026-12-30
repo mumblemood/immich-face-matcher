@@ -15,6 +15,7 @@ from PIL import UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from app.actions import Actions
+from app.catalog import Catalog
 from app.config import ConfigError, load_settings
 from app.db import ImmichDB, Relevance
 from app.errors import CodedError
@@ -22,7 +23,6 @@ from app.images import ImageCache, face_crop, photo_with_box
 from app.immich_api import ImmichClient, ImmichError
 from app.schema import SchemaError, detect_schema
 from app.store import LocalStore
-from app.suggest import suggest_for
 
 STATIC = Path(__file__).parent / "static"
 SAVE_FAILED = "Immich ist nicht erreichbar oder hat die Änderung abgelehnt."
@@ -33,6 +33,10 @@ class StartupError(CodedError):
     pass
 
 
+class StillLoading(CodedError):
+    """Der Katalog liest noch aus der Datenbank; die Seite zeigt solange den Fortschritt."""
+
+
 @dataclass
 class Context:
     db: object
@@ -40,10 +44,11 @@ class Context:
     store: LocalStore
     cache: ImageCache
     actions: Actions
+    catalog: object
 
 
-def fixed_context(db, api, store, cache) -> Callable[[], Context]:
-    ctx = Context(db, api, store, cache, Actions(db, api, store))
+def fixed_context(db, api, store, cache, catalog) -> Callable[[], Context]:
+    ctx = Context(db, api, store, cache, Actions(db, api, store), catalog)
     return lambda: ctx
 
 
@@ -113,7 +118,9 @@ def build_context_from_env() -> Context:
         raise StartupError(f"Der Datenordner {settings.data_dir} ist nicht beschreibbar.",
                            "data_dir_not_writable", {"path": str(settings.data_dir)}) from exc
     db = ImmichDB(conn, schema, owner, reconnect=connect)
-    return Context(db, api, store, cache, Actions(db, api, store))
+    catalog = Catalog(db)
+    catalog.start()          # liest im Hintergrund; die Seite zeigt solange den Fortschritt
+    return Context(db, api, store, cache, Actions(db, api, store), catalog)
 
 
 class ItemRef(BaseModel):
@@ -159,6 +166,10 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
     def startup_failed(request: Request, exc: StartupError):
         return _error(503, str(exc), exc.code, exc.params)
 
+    @app.exception_handler(StillLoading)
+    def still_loading(request: Request, exc: StillLoading):
+        return _error(503, str(exc), exc.code, exc.params)
+
     @app.exception_handler(ImmichError)
     def immich_failed(request: Request, exc: ImmichError):
         return _error(502, SAVE_FAILED, "save_failed")
@@ -182,14 +193,24 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
             return body
         return {"ok": True}
 
+    def ready_catalog(ctx: Context):
+        if not ctx.catalog.ready:
+            raise StillLoading("Die Daten werden noch aus Immich geladen.", "loading", ctx.catalog.status())
+        return ctx.catalog
+
+    @app.get("/api/status")
+    def status():
+        return get_context().catalog.status()
+
     @app.get("/api/stats")
     def stats():
         ctx = get_context()
+        catalog = ready_catalog(ctx)
         relevance = Relevance(**ctx.store.relevance())
         skipped = ctx.store.skipped()
-        remaining = ctx.db.count_open(skipped, relevance)
-        with_skipped = ctx.db.count_open(frozenset(), relevance)
-        unfiltered = ctx.db.count_open(skipped) if relevance != Relevance() else remaining
+        remaining = catalog.count_open(skipped, relevance)
+        with_skipped = catalog.count_open(frozenset(), relevance)
+        unfiltered = catalog.count_open(skipped) if relevance != Relevance() else remaining
         return {**remaining,
                 "skipped": with_skipped["total"] - remaining["total"],     # übersprungen, aber relevant
                 "hidden": unfiltered["total"] - remaining["total"]}        # vom Relevanz-Filter ausgeblendet
@@ -208,23 +229,24 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
     def items(limit: int = 5, exclude: str = "", include_skipped: bool = False, first: str = "",
               include_irrelevant: bool = False):
         ctx = get_context()
+        catalog = ready_catalog(ctx)
         skip = _parse_exclude(exclude)
         if not include_skipped:
             skip |= ctx.store.skipped()
         limit = max(1, min(limit, 20))
         # "first": eine gerade wieder geöffnete Gruppe (nach Rückgängig) kommt nach vorn
         front = [item for kind, item_id in _parse_exclude(first) if kind == "group"
-                 for item in [ctx.db.group_item(item_id)] if item is not None][:1]
+                 for item in [catalog.group_item(item_id)] if item is not None][:1]
         skip |= {(item.kind, item.id) for item in front}
         relevance = None if include_irrelevant else Relevance(**ctx.store.relevance())
-        found = front + ctx.db.open_items(limit, skip, relevance)[: limit - len(front)]
-        suggestions = [suggest_for(ctx.db, item) for item in found]
-        names = ctx.db.person_names({s.person_id for group in suggestions for s in group})
+        found = front + catalog.open_items(limit, skip, relevance)[: limit - len(front)]
+        suggestions = catalog.suggest_many(found)
+        names = {s.person_id: catalog.name(s.person_id) for group in suggestions for s in group}
         return [{
             "kind": item.kind, "id": item.id, "face_count": item.face_count,
             "samples": [{"face_id": ref.face_id, "asset_id": ref.asset_id} for ref in item.samples],
             "suggestions": [{"person_id": s.person_id, "name": names[s.person_id], "percent": s.percent}
-                            for s in group if s.person_id in names],
+                            for s in group if names[s.person_id]],
         } for item, group in zip(found, suggestions)]
 
     @app.get("/api/people")
@@ -233,14 +255,23 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
 
     @app.post("/api/assign")
     def assign(body: AssignBody):
-        return {"action_id": get_context().actions.assign(body.kind, body.id, body.person_id)}
+        ctx = get_context()
+        faces = ctx.catalog.sample_faces(body.kind, body.id)       # vor dem Umhängen lesen
+        action_id = ctx.actions.assign(body.kind, body.id, body.person_id)
+        ctx.catalog.forget(body.kind, body.id)
+        ctx.catalog.learn(body.person_id, faces, (body.kind, body.id), None)
+        return {"action_id": action_id}
 
     @app.post("/api/new-person")
     def new_person(body: NewPersonBody):
+        ctx = get_context()
+        faces = ctx.catalog.sample_faces(body.kind, body.id)
         try:
-            action_id, person_id = get_context().actions.new_person(body.kind, body.id, body.name)
+            action_id, person_id = ctx.actions.new_person(body.kind, body.id, body.name)
         except ValueError as exc:
             return _error(422, str(exc), "name_missing")
+        ctx.catalog.forget(body.kind, body.id)
+        ctx.catalog.learn(person_id, faces, (body.kind, body.id), body.name.strip())
         return {"action_id": action_id, "person_id": person_id}
 
     @app.post("/api/skip")
@@ -255,10 +286,16 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
 
     @app.post("/api/undo")
     def undo():
-        undone = get_context().actions.undo()
+        ctx = get_context()
+        undone = ctx.actions.undo()
         if undone is None:
             return {"undone": False}
         reopened = undone["reopened"]
+        ctx.catalog.unlearn((undone["kind"], undone["item_id"]))
+        if undone["type"] in ("name", "create"):
+            ctx.catalog.drop_person(undone["target"])      # die Person gibt es so nicht mehr
+        if reopened:
+            ctx.catalog.reopen(reopened)
         return {"undone": True, "kind": undone["kind"], "id": undone["item_id"],
                 "reopened": {"kind": "group", "id": reopened} if reopened else None}
 

@@ -219,6 +219,26 @@ with sync_playwright() as p:
     check("unbekannte Browsersprache: Englisch", page.inner_text("#skip") == "Skip")
     ctx.close()
 
+    # ---------- Ladeanzeige nach einem Neustart
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="de-DE")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    phase = {"body": '{"ready": false, "phase": "groups", "done": 0, "total": 0}'}
+    page.route("**/api/status", lambda r: r.fulfill(status=200, content_type="application/json", body=phase["body"]))
+    page.goto(URL)
+    page.wait_for_selector("#loading:not([hidden])")
+    check("Ladeanzeige: Gruppen werden gezählt", page.inner_text("#loading-text") == "Offene Gruppen werden gezählt …"
+          and page.is_visible("#loading-hint") and not page.is_visible("#work"))
+    phase["body"] = '{"ready": false, "phase": "people", "done": 1200, "total": 3000}'
+    page.wait_for_function("document.getElementById('loading-text').textContent.includes('1.200 von 3.000')")
+    page.screenshot(path=SHOTS + "loading.png")
+    check("Ladeanzeige: Fortschritt mit Balken", page.is_visible("#loading-bar")
+          and page.evaluate("document.getElementById('loading-bar').value") == 40)
+    page.unroute("**/api/status")
+    page.wait_for_selector(".person")
+    check("nach dem Laden erscheint das erste Gesicht", not page.is_visible("#loading"))
+    ctx.close()
+
     # ---------- Laptop, Tasten
     ctx = b.new_context(viewport={"width": 1280, "height": 800}, locale="de-DE")
     page = ctx.new_page()

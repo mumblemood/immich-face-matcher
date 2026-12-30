@@ -7,19 +7,20 @@ from app.db import FaceRef, Item
 from app.images import ImageCache
 from app.main import StartupError, create_app, fixed_context
 from app.store import LocalStore
-from tests.fakes import FakeApi, FakeDB
+from tests.fakes import FakeApi, FakeCatalog, FakeDB
 from tests.test_images import INFO, make_jpeg
 
 
 @pytest.fixture
 def fakes(tmp_path):
-    return SimpleNamespace(db=FakeDB(), api=FakeApi(), store=LocalStore(tmp_path / "s.db"),
-                           cache=ImageCache(tmp_path / "crops"))
+    db = FakeDB()
+    return SimpleNamespace(db=db, api=FakeApi(), store=LocalStore(tmp_path / "s.db"),
+                           cache=ImageCache(tmp_path / "crops"), catalog=FakeCatalog(db))
 
 
 @pytest.fixture
 def client(fakes):
-    return TestClient(create_app(fixed_context(fakes.db, fakes.api, fakes.store, fakes.cache)))
+    return TestClient(create_app(fixed_context(fakes.db, fakes.api, fakes.store, fakes.cache, fakes.catalog)))
 
 
 @pytest.fixture
@@ -98,10 +99,11 @@ def test_new_person_blank_is_422(client):
     assert r.status_code == 422 and r.json()["error"] == "Name fehlt"
 
 
-def test_undo_roundtrip(client):
+def test_undo_roundtrip(client, fakes):
     client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
     assert client.post("/api/undo").json() == {"undone": True, "kind": "face", "id": "f1",
                                                  "reopened": {"kind": "group", "id": "new-1"}}
+    assert fakes.catalog.calls[-2:] == [("unlearn", ("face", "f1")), ("reopen", "new-1")]
     assert client.post("/api/undo").json() == {"undone": False}
 
 
@@ -237,3 +239,55 @@ def test_errors_carry_codes_for_translation(client, fakes):
     r = client.post("/api/assign", json={"kind": "unsinn", "id": "f1", "person_id": "anna"})
     assert r.json()["code"] == "invalid_request"
     assert client.get("/api/face/unbekannt/crop.jpg").json()["code"] == "image_missing"
+
+
+# --- Katalog: Ladezustand und Nachführen
+
+def test_status_reports_loading_progress(client, fakes):
+    assert client.get("/api/status").json() == {"ready": True, "phase": "ready", "done": 0, "total": 0}
+    fakes.catalog.is_ready = False
+    fakes.catalog.progress = {"phase": "people", "done": 120, "total": 300}
+    assert client.get("/api/status").json() == {"ready": False, "phase": "people", "done": 120, "total": 300}
+
+
+def test_while_loading_items_and_stats_say_so(client, fakes):
+    fakes.catalog.is_ready = False
+    fakes.catalog.progress = {"phase": "groups", "done": 0, "total": 0}
+    for path in ("/api/items", "/api/stats"):
+        r = client.get(path)
+        assert r.status_code == 503 and r.json()["code"] == "loading"
+    assert client.get("/api/health").json() == {"ok": True}
+    assert client.get("/api/settings").status_code == 200
+
+
+def test_assign_updates_the_catalog(client, fakes):
+    fakes.db.groups["g"] = ["f1", "f2"]
+    client.post("/api/assign", json={"kind": "group", "id": "g", "person_id": "anna"})
+    assert fakes.catalog.calls == [("forget", "group", "g"), ("learn", "anna", ["f1", "f2"], ("group", "g"), None)]
+
+
+def test_failed_assign_leaves_the_catalog_alone(client, fakes):
+    fakes.api.fail_on = ("reassign_face", "f1")
+    client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    assert fakes.catalog.calls == []
+
+
+def test_new_person_teaches_the_catalog_the_name(client, fakes):
+    fakes.db.groups["g"] = ["f1"]
+    client.post("/api/new-person", json={"kind": "group", "id": "g", "name": "Opa"})
+    assert fakes.catalog.calls == [("forget", "group", "g"), ("learn", "g", ["f1"], ("group", "g"), "Opa")]
+
+
+def test_undoing_a_name_removes_the_person_from_suggestions(client, fakes):
+    fakes.db.groups["g"] = ["f1"]
+    client.post("/api/new-person", json={"kind": "group", "id": "g", "name": "Opa"})
+    fakes.catalog.calls.clear()
+    client.post("/api/undo")
+    assert fakes.catalog.calls == [("unlearn", ("group", "g")), ("drop_person", "g"), ("reopen", "g")]
+
+
+def test_undoing_a_created_person_removes_it_too(client, fakes):
+    client.post("/api/new-person", json={"kind": "face", "id": "f1", "name": "Lisa"})
+    fakes.catalog.calls.clear()
+    client.post("/api/undo")
+    assert fakes.catalog.calls == [("unlearn", ("face", "f1")), ("drop_person", "new-1"), ("reopen", "new-2")]

@@ -59,7 +59,7 @@ def test_undo_group_returns_faces_to_original_group(env):
     env.db.groups["g"] = ["f1", "f2"]
     env.actions.assign("group", "g", "anna")
     env.api.calls.clear()
-    assert env.actions.undo() == {"kind": "group", "item_id": "g", "reopened": "g"}
+    assert env.actions.undo() == {"kind": "group", "item_id": "g", "reopened": "g", "type": "assign", "target": "anna"}
     assert env.api.calls == [("person_exists", "g"), ("reassign_face", "f1", "g"), ("reassign_face", "f2", "g")]
     assert env.store.last() is None
 
@@ -130,7 +130,7 @@ def test_undo_with_nothing_returns_none(env):
 
 def test_undo_reports_the_group_the_faces_went_back_to(env):
     env.actions.assign("face", "f1", "anna")
-    assert env.actions.undo() == {"kind": "face", "item_id": "f1", "reopened": "new-1"}
+    assert env.actions.undo() == {"kind": "face", "item_id": "f1", "reopened": "new-1", "type": "assign", "target": "anna"}
 
 
 def test_undo_of_naming_reports_the_group(env):
@@ -151,6 +151,6 @@ def test_undo_does_not_block_when_the_only_face_is_gone(env):
     env.actions.assign("face", "f1", "anna")
     env.actions.assign("face", "f2", "tom")
     env.api.gone_faces.add("f2")
-    assert env.actions.undo() == {"kind": "face", "item_id": "f2", "reopened": None}
+    assert env.actions.undo() == {"kind": "face", "item_id": "f2", "reopened": None, "type": "assign", "target": "tom"}
     assert env.api.calls[-1] == ("delete_person", "new-1")      # die leere Ersatzgruppe wird wieder entfernt
     assert env.actions.undo()["item_id"] == "f1"
