@@ -1,13 +1,12 @@
-# Beispiel für den Face Matcher.
+# Example for Immich Face Matcher.
 #
-# Am einfachsten: den Block unter "services:" in die vorhandene Compose-Datei
-# von Immich kopieren. Dann liegt der Dienst automatisch im selben Netz wie
-# Immich und die Datenbank, und die Namen unten (immich-server, database)
-# stimmen ohne weitere Einstellungen.
+# Easiest: copy the block under "services:" into Immich's existing Compose
+# file. The service then sits in the same network as Immich and its database,
+# and the names below (immich-server, database) work without further settings.
 #
-# Soll der Face Matcher in einer eigenen Compose-Datei laufen, die
-# auskommentierten "networks"-Zeilen einschalten und den Netznamen anpassen
-# (anzeigen mit: docker network ls).
+# To run Face Matcher from its own Compose file instead, enable the
+# commented-out "networks" lines and adjust the network name
+# (list networks with: docker network ls).
 
 services:
   immich-face-matcher:
@@ -15,17 +14,17 @@ services:
     container_name: immich-face-matcher
     restart: unless-stopped
     ports:
-      - "8087:8080"          # links: Port auf der NAS, frei wählbar
+      - "8087:8080"          # left: port on your server, change as you like
     volumes:
       - ./face-matcher-data:/data
     environment:
       IMMICH_URL: http://immich-server:2283
-      IMMICH_API_KEY: HIER_DEN_API_SCHLUESSEL_EINTRAGEN
+      IMMICH_API_KEY: PUT_YOUR_API_KEY_HERE
       DB_HOST: database
       DB_PORT: "5432"
       DB_NAME: immich
       DB_USER: facematcher
-      DB_PASSWORD: HIER_DAS_PASSWORT_EINTRAGEN
+      DB_PASSWORD: PUT_THE_PASSWORD_HERE
     # networks:
     #   - immich
 

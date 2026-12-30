@@ -38,7 +38,7 @@ with sync_playwright() as p:
     errors = []
 
     # ---------- Handy
-    ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="de-DE")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(URL)
@@ -156,7 +156,7 @@ with sync_playwright() as p:
     ctx.close()
 
     # ---------- Handy im Desktop-Modus: breites Fenster auf schmalem Bildschirm
-    ctx = b.new_context(viewport={"width": 980, "height": 2120}, screen={"width": 390, "height": 844}, has_touch=True)
+    ctx = b.new_context(viewport={"width": 980, "height": 2120}, screen={"width": 390, "height": 844}, has_touch=True, locale="de-DE")
     page = ctx.new_page()
     page.goto(URL)
     page.wait_for_selector(".person")
@@ -166,8 +166,61 @@ with sync_playwright() as p:
     page.screenshot(path=SHOTS + "desktop-mode.png")
     ctx.close()
 
+    # ---------- Sprachen
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="en-US")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(URL)
+    page.wait_for_selector(".person")
+    check("alle Sprachen haben dieselben Schlüssel", page.evaluate(
+        "(() => { const k = l => Object.keys(TRANSLATIONS[l]).sort().join('|');"
+        " return Object.keys(TRANSLATIONS).every(l => k(l) === k('de')); })()"))
+    check("jeder Schlüssel im HTML ist übersetzt", page.evaluate(
+        "(() => { const keys = [...document.querySelectorAll('*')].flatMap(n => [...n.attributes]"
+        ".filter(a => a.name.startsWith('data-i18n')).map(a => a.value));"
+        " return keys.length > 15 && keys.every(k => k in TRANSLATIONS.de && k in TRANSLATIONS.en); })()"))
+    check("englischer Browser: englische Seite", page.inner_text("#skip") == "Skip" and "faces" in label(page)
+          and page.get_attribute("#search", "placeholder") == "Search or add new"
+          and page.get_attribute("html", "lang") == "en")
+    page.screenshot(path=SHOTS + "english.png")
+    page.tap("#open-settings")
+    check("Einstellungen auf Englisch", "relevant" in page.inner_text("#settings h2") and page.inner_text("#settings-save") == "Save")
+    check("Sprachauswahl: Automatisch, Deutsch, English",
+          page.locator("#language option").all_inner_texts() == ["Automatic (browser)", "Deutsch", "English"])
+    page.select_option("#language", "de")
+    page.tap("#settings-save")
+    page.wait_for_selector(".person")
+    page.wait_for_timeout(300)
+    check("Umschalten auf Deutsch wirkt sofort", page.inner_text("#skip") == "Überspringen" and "Gesicht" in label(page))
+    page.reload()
+    page.wait_for_selector(".person")
+    check("Sprachwahl bleibt nach Neuladen", page.inner_text("#skip") == "Überspringen")
+    page.route("**/api/assign", lambda r: r.fulfill(status=502, content_type="application/json",
+               body='{"error": "Immich ist nicht erreichbar oder hat die Änderung abgelehnt.", "code": "save_failed"}'))
+    page.tap("#open-settings")
+    page.select_option("#language", "en")
+    page.tap("#settings-save")
+    page.wait_for_selector(".person")
+    page.wait_for_timeout(400)
+    page.locator(".person").first.tap()
+    page.wait_for_timeout(500)
+    check("Fehlermeldungen des Servers werden übersetzt", page.inner_text("#notice") == "Not saved: Immich cannot be reached or rejected the change.")
+    page.unroute("**/api/assign")
+    page.tap("#open-settings")
+    page.select_option("#language", "auto")
+    page.tap("#settings-save")
+    page.wait_for_timeout(300)
+    check("Automatisch folgt wieder dem Browser", page.inner_text("#skip") == "Skip")
+    ctx.close()
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, locale="fr-FR")
+    page = ctx.new_page()
+    page.goto(URL)
+    page.wait_for_selector(".person")
+    check("unbekannte Browsersprache: Englisch", page.inner_text("#skip") == "Skip")
+    ctx.close()
+
     # ---------- Laptop, Tasten
-    ctx = b.new_context(viewport={"width": 1280, "height": 800})
+    ctx = b.new_context(viewport={"width": 1280, "height": 800}, locale="de-DE")
     page = ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(URL)

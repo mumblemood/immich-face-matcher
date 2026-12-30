@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.actions import Actions
 from app.config import ConfigError, load_settings
 from app.db import ImmichDB, Relevance
+from app.errors import CodedError
 from app.images import ImageCache, face_crop, photo_with_box
 from app.immich_api import ImmichClient, ImmichError
 from app.schema import SchemaError, detect_schema
@@ -28,7 +29,7 @@ SAVE_FAILED = "Immich ist nicht erreichbar oder hat die Änderung abgelehnt."
 Kind = Literal["group", "face"]
 
 
-class StartupError(Exception):
+class StartupError(CodedError):
     pass
 
 
@@ -57,7 +58,7 @@ class RetryingContext:
         self._build, self._min_interval = build, min_interval
         self._lock = threading.Lock()
         self._ctx: Context | None = None
-        self._error: str | None = None
+        self._error: StartupError | None = None
         self._last_try = 0.0
 
     def __call__(self) -> Context:
@@ -65,12 +66,12 @@ class RetryingContext:
             if self._ctx is not None:
                 return self._ctx
             if self._error is not None and time.monotonic() - self._last_try < self._min_interval:
-                raise StartupError(self._error)
+                raise self._error
             self._last_try = time.monotonic()
             try:
                 self._ctx = self._build()
             except StartupError as exc:
-                self._error = str(exc)
+                self._error = exc
                 raise
             return self._ctx
 
@@ -79,14 +80,15 @@ def build_context_from_env() -> Context:
     try:
         settings = load_settings()
     except ConfigError as exc:
-        raise StartupError(str(exc)) from exc
+        raise StartupError(str(exc), exc.code, exc.params) from exc
     api = ImmichClient(settings.immich_url, settings.immich_api_key)
     try:
         owner = api.me()
     except ImmichError as exc:
         if exc.status in (401, 403):
-            raise StartupError("Immich lehnt den API-Schlüssel ab. Bitte IMMICH_API_KEY prüfen.") from exc
-        raise StartupError("Immich ist nicht erreichbar. Bitte IMMICH_URL prüfen.") from exc
+            raise StartupError("Immich lehnt den API-Schlüssel ab. Bitte IMMICH_API_KEY prüfen.",
+                               "immich_key_rejected") from exc
+        raise StartupError("Immich ist nicht erreichbar. Bitte IMMICH_URL prüfen.", "immich_unreachable") from exc
 
     def connect() -> psycopg.Connection:
         return psycopg.connect(
@@ -100,15 +102,16 @@ def build_context_from_env() -> Context:
         conn = connect()
         schema = detect_schema(conn)
     except SchemaError as exc:
-        raise StartupError(f"Die Immich-Datenbank hat eine unbekannte Form: {exc}") from exc
+        raise StartupError(f"Die Immich-Datenbank hat eine unbekannte Form: {exc}", exc.code, exc.params) from exc
     except psycopg.Error as exc:
         raise StartupError("Die Immich-Datenbank ist nicht erreichbar. Bitte DB_HOST, DB_PORT, DB_NAME, "
-                           "DB_USER und DB_PASSWORD prüfen.") from exc
+                           "DB_USER und DB_PASSWORD prüfen.", "db_unreachable") from exc
     try:
         store = LocalStore(settings.data_dir / "face-matcher.db")
         cache = ImageCache(settings.data_dir / "crops")
     except OSError as exc:
-        raise StartupError(f"Der Datenordner {settings.data_dir} ist nicht beschreibbar.") from exc
+        raise StartupError(f"Der Datenordner {settings.data_dir} ist nicht beschreibbar.",
+                           "data_dir_not_writable", {"path": str(settings.data_dir)}) from exc
     db = ImmichDB(conn, schema, owner, reconnect=connect)
     return Context(db, api, store, cache, Actions(db, api, store))
 
@@ -132,8 +135,12 @@ class RelevanceBody(BaseModel):
     min_months: int = Field(ge=0, le=1200, strict=True)
 
 
-def _error(status: int, text: str) -> JSONResponse:
-    return JSONResponse({"error": text}, status_code=status)
+def _error(status: int, text: str, code: str, params: dict | None = None) -> JSONResponse:
+    """Fehlerantwort: deutscher Text als Rückfall, dazu ein Code, den die Oberfläche übersetzt."""
+    body = {"error": text, "code": code}
+    if params:
+        body["params"] = params
+    return JSONResponse(body, status_code=status)
 
 
 def _parse_exclude(raw: str) -> set[tuple[str, str]]:
@@ -150,26 +157,29 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
 
     @app.exception_handler(StartupError)
     def startup_failed(request: Request, exc: StartupError):
-        return _error(503, str(exc))
+        return _error(503, str(exc), exc.code, exc.params)
 
     @app.exception_handler(ImmichError)
     def immich_failed(request: Request, exc: ImmichError):
-        return _error(502, SAVE_FAILED)
+        return _error(502, SAVE_FAILED, "save_failed")
 
     @app.exception_handler(psycopg.Error)
     def database_failed(request: Request, exc: psycopg.Error):
-        return _error(503, "Die Immich-Datenbank antwortet gerade nicht.")
+        return _error(503, "Die Immich-Datenbank antwortet gerade nicht.", "db_busy")
 
     @app.exception_handler(RequestValidationError)
     def invalid_request(request: Request, exc: RequestValidationError):
-        return _error(422, "Ungültige Anfrage.")
+        return _error(422, "Ungültige Anfrage.", "invalid_request")
 
     @app.get("/api/health")
     def health():
         try:
             get_context()
         except StartupError as exc:
-            return {"ok": False, "error": str(exc)}
+            body = {"ok": False, "error": str(exc), "code": exc.code}
+            if exc.params:
+                body["params"] = exc.params
+            return body
         return {"ok": True}
 
     @app.get("/api/stats")
@@ -230,7 +240,7 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         try:
             action_id, person_id = get_context().actions.new_person(body.kind, body.id, body.name)
         except ValueError as exc:
-            return _error(422, str(exc))
+            return _error(422, str(exc), "name_missing")
         return {"action_id": action_id, "person_id": person_id}
 
     @app.post("/api/skip")
@@ -269,7 +279,7 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         if data is None:
             data = _face_image(face_id, face_crop)
             if data is None:
-                return _error(404, "Bild fehlt.")
+                return _error(404, "Bild fehlt.", "image_missing")
             cache.put(face_id, data)
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
@@ -277,7 +287,7 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
     def photo(face_id: str):
         data = _face_image(face_id, photo_with_box)
         if data is None:
-            return _error(404, "Bild fehlt.")
+            return _error(404, "Bild fehlt.", "image_missing")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/person/{person_id}/thumb.jpg")
@@ -285,7 +295,7 @@ def create_app(get_context: Callable[[], Context]) -> FastAPI:
         try:
             data = get_context().api.person_thumbnail(person_id)
         except ImmichError:
-            return _error(404, "Bild fehlt.")
+            return _error(404, "Bild fehlt.", "image_missing")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/")

@@ -1,5 +1,7 @@
 # Immich Face Matcher Implementation Plan
 
+> **Note:** This is the original build plan from 28 Dec 2026, kept in German as a historical record of how the first version was built. It predates the phone layout, the relevance filter and the language support; the current behaviour is described in the [design document](../specs/2026-12-28-face-matcher-design.md) and the [README](../../../README.md).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Eine Webseite auf der NAS, mit der offene Gesichter aus Immich (namenlose Gruppen und Einzelgesichter) per Tipp einer vorgeschlagenen Person zugeordnet werden.

@@ -113,7 +113,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .missing { display: grid; place-items: center; color: var(--muted); font-size: 0.8rem; }
 .missing img { display: none; }
-.missing::after { content: "Bild fehlt"; }
+.missing::after { content: attr(data-missing); }
 
 .face-label { flex: none; margin: 0.4rem 0 0.6rem; text-align: center; color: var(--muted); font-size: 0.9rem; }
 
@@ -249,6 +249,17 @@ button:disabled { opacity: 0.45; cursor: default; }
   background: var(--panel);
   font-size: max(1rem, 16px);
   text-align: right;
+}
+.settings .number select {
+  flex: none;
+  min-height: 2.9rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: max(1rem, 16px);
 }
 .settings .toggle { display: flex; align-items: center; gap: 0.6rem; min-height: 2.8rem; }
 .settings .toggle input { width: 1.3rem; height: 1.3rem; accent-color: var(--accent); }

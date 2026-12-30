@@ -22,7 +22,7 @@ def count(page):
 
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--no-proxy-server"])
-    page = b.new_context(viewport={"width": 1280, "height": 800}).new_page()
+    page = b.new_context(viewport={"width": 1280, "height": 800}, locale="de-DE").new_page()
     page.goto(URL)
     page.wait_for_selector(".person")
     page.wait_for_timeout(500)

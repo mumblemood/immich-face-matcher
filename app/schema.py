@@ -1,9 +1,17 @@
 """Erkennt, wie Immichs Tabellen in dieser Version heißen."""
 from dataclasses import dataclass
 
+from app.errors import CodedError
 
-class SchemaError(Exception):
-    pass
+
+class SchemaError(CodedError):
+    @classmethod
+    def column(cls, column: str, table: str) -> "SchemaError":
+        return cls(f"Spalte {column} fehlt in Tabelle {table}", "db_missing_column", {"column": column, "table": table})
+
+    @classmethod
+    def table(cls, table: str) -> "SchemaError":
+        return cls(f"Tabelle {table} fehlt", "db_missing_table", {"table": table})
 
 
 @dataclass(frozen=True)
@@ -51,9 +59,9 @@ def _pick(conn, candidates: list[str], required: list[str]) -> tuple[str, set[st
             continue
         missing = [c for c in required if c not in cols]
         if missing:
-            raise SchemaError(f"Spalte {missing[0]} fehlt in Tabelle {name}")
+            raise SchemaError.column(missing[0], name)
         return name, cols
-    raise SchemaError(f"Tabelle {candidates[0]} fehlt")
+    raise SchemaError.table(candidates[0])
 
 
 def detect_schema(conn) -> Schema:
@@ -61,14 +69,14 @@ def detect_schema(conn) -> Schema:
     asset, asset_cols = _pick(conn, ["asset", "assets"], REQUIRED["asset"])
     asset_date = next((c for c in ASSET_DATES if c in asset_cols), None)
     if asset_date is None:
-        raise SchemaError(f"Spalte localDateTime (oder fileCreatedAt) fehlt in Tabelle {asset}")
+        raise SchemaError.column("localDateTime", asset)
     person, person_cols = _pick(conn, ["person"], REQUIRED["person"])
     face_person = next((c for c in PERSON_REFERENCES if c in face_cols), None)
     if face_person is None:
-        raise SchemaError(f"Spalte personGroupId (oder personId) fehlt in Tabelle {face}")
+        raise SchemaError.column("personGroupId", face)
     person_id = next((c for c in PERSON_IDS if c in person_cols), None)
     if person_id is None:
-        raise SchemaError(f"Spalte personGroupId (oder id) fehlt in Tabelle {person}")
+        raise SchemaError.column("personGroupId", person)
     face_search, _ = _pick(conn, ["face_search"], REQUIRED["face_search"])
     return Schema(face, asset, person, face_search,
                   face_has_deleted_at="deletedAt" in face_cols,

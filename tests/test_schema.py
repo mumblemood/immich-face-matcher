@@ -57,3 +57,16 @@ def test_detects_photo_date_column(pg):
     pg.execute('ALTER TABLE asset DROP COLUMN "fileCreatedAt"')
     with pytest.raises(SchemaError, match="localDateTime"):
         detect_schema(pg)
+
+
+def test_schema_errors_carry_codes_for_translation(pg):
+    pg.execute('ALTER TABLE asset_face DROP COLUMN "boundingBoxX1"')
+    with pytest.raises(SchemaError) as e:
+        detect_schema(pg)
+    assert e.value.code == "db_missing_column"
+    assert e.value.params == {"column": "boundingBoxX1", "table": "asset_face"}
+    pg.execute("DROP TABLE face_search")
+    pg.execute('ALTER TABLE asset_face ADD COLUMN "boundingBoxX1" int')
+    with pytest.raises(SchemaError) as e:
+        detect_schema(pg)
+    assert (e.value.code, e.value.params) == ("db_missing_table", {"table": "face_search"})

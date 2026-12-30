@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -10,9 +10,9 @@
 <body>
 <main id="app">
   <header class="bar">
-    <p class="count"><span id="count">…</span> offen<span id="hidden-count" class="hidden-count" hidden></span></p>
-    <button id="open-settings" class="quiet icon" type="button" aria-label="Einstellungen" title="Einstellungen">⚙</button>
-    <button id="undo" class="quiet" type="button" title="Letzte Zuordnung zurücknehmen (Z)">↶ Zurück</button>
+    <p class="count"><span id="count">…</span> <span data-i18n="count.open"></span><span id="hidden-count" class="hidden-count" hidden></span></p>
+    <button id="open-settings" class="quiet icon" type="button" data-i18n-aria-label="settings.open" data-i18n-title="settings.open">⚙</button>
+    <button id="undo" class="quiet" type="button" data-i18n="undo.label" data-i18n-title="undo.title"></button>
   </header>
 
   <p id="notice" class="notice" role="alert" hidden></p>
@@ -20,13 +20,13 @@
   <section id="work" class="work" hidden>
     <div id="faces" class="faces"></div>
     <p id="face-label" class="face-label"></p>
-    <ol id="suggestions" class="people" aria-label="Vorschläge"></ol>
-    <p id="no-suggestions" class="hint" hidden></p>
+    <ol id="suggestions" class="people" data-i18n-aria-label="suggestions.label"></ol>
+    <p id="no-suggestions" class="hint" data-i18n="suggestions.none" hidden></p>
   </section>
 
   <section id="done" class="done" hidden>
-    <h1 id="done-title">Alles erledigt</h1>
-    <p id="done-text">Es gibt keine offenen Gesichter mehr.</p>
+    <h1 id="done-title"></h1>
+    <p id="done-text"></p>
     <button id="show-skipped" class="primary" type="button" hidden></button>
     <button id="show-hidden" type="button" hidden></button>
   </section>
@@ -34,37 +34,40 @@
   <footer id="dock" class="dock" hidden>
     <form id="search-form" class="search-form">
       <input id="search" class="field" type="text" enterkeyhint="done" autocapitalize="words" autocomplete="off"
-             placeholder="Suchen oder neu" aria-label="Name suchen oder neu anlegen">
+             data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.label">
     </form>
-    <button id="skip" type="button" title="Überspringen (Leertaste)">Überspringen</button>
+    <button id="skip" type="button" data-i18n="skip.label" data-i18n-title="skip.title"></button>
   </footer>
 </main>
 
 <dialog id="settings" class="settings">
   <form id="settings-form" method="dialog">
-    <h2>Welche Einträge sind relevant?</h2>
-    <p class="hint">Alle Bedingungen müssen erfüllt sein. 0 schaltet eine Bedingung ab. Was nicht relevant ist, wird nur ausgeblendet.</p>
-    <label class="number">Mindestens so viele Fotos
+    <h2 data-i18n="relevance.title"></h2>
+    <p class="hint" data-i18n="relevance.hint"></p>
+    <label class="number"><span data-i18n="relevance.photos"></span>
       <input id="min-photos" type="number" inputmode="numeric" min="0" max="100000" step="1" required></label>
-    <label class="number">An mindestens so vielen verschiedenen Tagen
+    <label class="number"><span data-i18n="relevance.days"></span>
       <input id="min-days" type="number" inputmode="numeric" min="0" max="100000" step="1" required></label>
-    <label class="number">Mindestens so viele Monate zwischen ältestem und neuestem Foto
+    <label class="number"><span data-i18n="relevance.months"></span>
       <input id="min-months" type="number" inputmode="numeric" min="0" max="1200" step="1" required></label>
-    <label class="toggle"><input id="include-irrelevant" type="checkbox"> Ausgeblendete trotzdem zeigen</label>
-    <label class="toggle"><input id="include-skipped" type="checkbox"> Übersprungene zeigen</label>
-    <p class="keys">Tasten: 1–3 zuordnen · Leertaste überspringen · Z zurück</p>
+    <label class="toggle"><input id="include-irrelevant" type="checkbox"> <span data-i18n="relevance.showHidden"></span></label>
+    <label class="toggle"><input id="include-skipped" type="checkbox"> <span data-i18n="settings.showSkipped"></span></label>
+    <label class="number"><span data-i18n="settings.language"></span>
+      <select id="language"></select></label>
+    <p class="keys" data-i18n="settings.keys"></p>
     <div class="dialog-actions">
-      <button id="settings-cancel" type="button">Abbrechen</button>
-      <button id="settings-save" class="primary" type="submit">Speichern</button>
+      <button id="settings-cancel" type="button" data-i18n="settings.cancel"></button>
+      <button id="settings-save" class="primary" type="submit" data-i18n="settings.save"></button>
     </div>
   </form>
 </dialog>
 
 <div id="lightbox" class="lightbox" hidden>
-  <img id="lightbox-img" alt="Ganzes Foto mit markiertem Gesicht">
-  <p class="lightbox-hint">Tippen zum Schließen</p>
+  <img id="lightbox-img" data-i18n-alt="lightbox.alt">
+  <p class="lightbox-hint" data-i18n="lightbox.hint"></p>
 </div>
 
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

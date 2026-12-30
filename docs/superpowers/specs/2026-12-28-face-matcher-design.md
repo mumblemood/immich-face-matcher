@@ -1,205 +1,202 @@
-# Immich Face Matcher – Konzept
+# Immich Face Matcher – Design
 
-Stand: 28.12.2026 · Status: Entwurf zur Freigabe
+First version: 28 Dec 2026 · Addenda: 30 Dec 2026 · Status: approved and built
 
-## Wozu
+## Why
 
-Nach dem großen Google-Fotos-Import liegen in Immich sehr viele Gesichter, die
-keiner benannten Person zugeordnet sind. In Immich selbst ist das Zuordnen
-mühsam (Foto öffnen, Gesicht wählen, Person suchen). Dieses Tool macht daraus
-ein Fließband: Gesicht sehen, passende Person antippen, nächstes Gesicht.
+After a large Google Photos import, Immich holds a great many faces that are not
+assigned to a named person. Assigning them inside Immich is tedious (open the
+photo, pick the face, search for the person). This tool turns that into an
+assembly line: see a face, tap the matching person, next face.
 
-## Ziele
+## Goals
 
-- Offene Gesichter so schnell wie möglich abarbeiten, am Handy und am Laptop.
-- Zu jedem offenen Eintrag die wahrscheinlichsten benannten Personen anbieten.
-- Ein Tipp ordnet zu, das nächste Gesicht erscheint ohne Wartezeit.
-- Läuft als ein zusätzlicher Container auf der NAS neben Immich.
+- Work through open faces as quickly as possible, on a phone and on a laptop.
+- Offer the most likely named people for every open entry.
+- One tap assigns; the next face appears without waiting.
+- Runs as one additional container on the NAS next to Immich.
 
-## Was „offen“ heißt (Variante B, von Will gewählt)
+## What "open" means (variant B, chosen by Will)
 
-1. **Gruppen ohne Namen**: Personen, die Immich automatisch gebildet hat und
-   die keinen Namen tragen. Ein Tipp erledigt die ganze Gruppe.
-2. **Einzelgesichter**: Gesichter ganz ohne Person.
+1. **Unnamed groups**: people that Immich formed automatically and that have no
+   name. One tap handles the whole group.
+2. **Single faces**: faces with no person at all.
 
-Reihenfolge: zuerst Gruppen, größte zuerst, danach Einzelgesichter.
-Ausgeblendete Gruppen werden nicht angeboten.
+Order: groups first, largest first, then single faces. Hidden groups are never
+offered.
 
-## Nicht-Ziele (Version 1)
+## Non-goals (version 1)
 
-- Kein Ersatz für die Personenverwaltung von Immich (Zusammenführen benannter
-  Personen, Geburtsdaten, Titelbilder bleiben dort).
-- Keine eigene Gesichtserkennung; es werden nur Immichs vorhandene Daten
-  genutzt.
-- Kein eigenes Login. Die Seite ist nur im Heimnetz bzw. über Tailscale
-  erreichbar und darf nicht öffentlich freigegeben werden.
-- Keine Mehrbenutzer-Unterstützung: es gilt das Konto des API-Schlüssels.
-- Kein Korrigieren bereits falsch zugeordneter Gesichter.
+- Not a replacement for Immich's people management (merging named people, birth
+  dates and cover photos stay there).
+- No face recognition of its own; only Immich's existing data is used.
+- No login of its own. The page is reachable only in the home network or through
+  Tailscale and must not be exposed publicly.
+- No multi-user support: the account of the API key applies.
+- No correcting of faces that are already assigned wrongly.
 
-## Was auf keinen Fall passieren darf
+## What must never happen
 
-- Das Tool schreibt nie direkt in Immichs Datenbank.
-- Keine Zuordnung ohne ausdrücklichen Tipp (keine Automatik im Hintergrund).
-- Zugangsdaten landen nie im Repo oder im Image.
+- The tool never writes directly to Immich's database.
+- No assignment without an explicit tap (no automation in the background).
+- Credentials never end up in the repository or in the image.
 
-## Bedienung
+## Interface
 
-```
-┌──────────────────────────────┐
-│ Noch offen: 1.284      ↶ Zurück│
-│                              │
-│   ┌────┐ ┌────┐ ┌────┐       │
-│   │    │ │    │ │    │  Gruppe│
-│   └────┘ └────┘ └────┘  37 ×  │
-│   (Tipp aufs Bild = ganzes Foto)│
-│                              │
-│ 1 [Bild] Anna        92 %    │
-│ 2 [Bild] Opa Hans    71 %    │
-│ 3 [Bild] Lisa        64 %    │
-│ 4 [Bild] Tom         41 %    │
-│ 5 [Bild] Maria       38 %    │
-│                              │
-│ [Suche andere Person…]       │
-│ [Neue Person]  [Überspringen]│
-└──────────────────────────────┘
-```
+The original sketch showed five suggestions, a search field and separate "New
+person" and "Skip" buttons. The addendum of 30 Dec 2026 below replaced that
+layout; the behaviour described here still applies.
 
-- Oben das Gesicht groß; bei Gruppen bis zu 6 Beispielgesichter und die Anzahl.
-- Tipp auf ein Gesicht zeigt das ganze Foto mit markiertem Gesicht.
-- Darunter die 5 passendsten benannten Personen mit Bild, Name und Ähnlichkeit.
-- Tipp auf eine Person (Laptop: Tasten 1–5) ordnet zu und zeigt sofort den
-  nächsten Eintrag.
-- **Suche**: Tippen filtert alle benannten Personen nach Namen.
-- **Neue Person**: Name eingeben; die Gruppe bekommt den Namen bzw. für ein
-  Einzelgesicht wird eine neue Person angelegt.
-- **Überspringen** (Leertaste): Eintrag kommt in dieser Runde nicht wieder.
-  Übersprungene lassen sich über einen Schalter wieder einblenden.
-- **Zurück** (Taste Z): macht die letzte Zuordnung rückgängig, mehrfach
-  hintereinander möglich (mindestens die letzten 20 Schritte).
-- Zähler „Noch offen“ zählt Gruppen und Einzelgesichter zusammen.
-- Die Vorschläge beziehen jede frische Zuordnung sofort mit ein.
+- The face is shown large at the top; for groups, up to 6 sample faces and the
+  count.
+- Tapping a face shows the whole photo with the face marked.
+- Below that, the best matching named people with picture, name and similarity.
+- Tapping a person (laptop: number keys) assigns and immediately shows the next
+  entry.
+- **Search**: typing filters all named people by name.
+- **New person**: a group gets the name; for a single face a new person is
+  created.
+- **Skip** (Space): the entry does not come back in this round. Skipped entries
+  can be shown again with a switch.
+- **Undo** (key Z): reverts the last assignment, several times in a row (at
+  least the last 20 steps; 50 are stored).
+- The "open" counter counts groups and single faces together.
+- Suggestions take every fresh assignment into account immediately.
 
-## Tempo
+## Speed
 
-- Die nächsten Einträge samt Vorschlägen und Bildern werden vorab geladen,
-  sodass der Wechsel ohne sichtbare Wartezeit passiert.
-- Die Zuordnung wird im Hintergrund gespeichert; die Seite wartet nicht darauf.
-  Schlägt das Speichern fehl, erscheint eine deutliche Meldung und der Eintrag
-  kommt zurück.
+- The next entries, including suggestions and images, are loaded ahead so that
+  switching happens without a visible wait.
+- The assignment is saved in the background; the page does not wait for it. If
+  saving fails, a clear message appears and the entry comes back.
 
-## Wie die Vorschläge entstehen
+## How suggestions are produced
 
-Immich speichert zu jedem Gesicht einen Zahlenvektor („Fingerabdruck“,
-Tabelle `face_search`). Für ein offenes Gesicht sucht das Tool die ähnlichsten
-Gesichter, die bereits einer **benannten** Person gehören, und fasst sie je
-Person zusammen. Die Person mit den ähnlichsten Treffern steht oben. Bei einer
-Gruppe werden mehrere ihrer Gesichter herangezogen und die Ergebnisse
-zusammengeführt. Die Prozentzahl ist eine aus dem Abstand abgeleitete
-Orientierung, kein exakter Wert.
+Immich stores a numeric vector (a "fingerprint", table `face_search`) for every
+face. For an open face the tool looks for the most similar faces that already
+belong to a **named** person and combines them per person. The person with the
+most similar matches is listed first. For a group, several of its faces are
+used and the results are merged. The percentage is a guide derived from the
+distance, not an exact value.
 
-## Ansätze
+## Approaches
 
-1. **Eigener Container mit Lesezugriff auf die Datenbank, Schreiben über die
-   Immich-Schnittstelle (gewählt).** Nur so sind die Fingerabdrücke erreichbar,
-   die für gute Vorschläge nötig sind. Schreiben über die offizielle
-   Schnittstelle hält Immich konsistent (Titelbilder, Zähler, Sync).
-2. **Nur die Immich-Schnittstelle, kein Datenbankzugriff.** Einfacher
-   einzurichten, aber die Schnittstelle liefert weder die Fingerabdrücke noch
-   eine Liste offener Gesichter. Vorschläge wären nicht möglich. Verworfen.
-3. **Alles direkt in der Datenbank, auch Schreiben.** Am schnellsten, aber
-   riskant: Immich-Updates ändern Tabellen, und direkte Änderungen umgehen
-   Immichs eigene Nacharbeiten. Verworfen.
+1. **Own container with read access to the database, writing through the Immich
+   API (chosen).** This is the only way to reach the fingerprints that good
+   suggestions need. Writing through the official API keeps Immich consistent
+   (cover photos, counters, sync).
+2. **Immich API only, no database access.** Easier to set up, but the API
+   provides neither the fingerprints nor a list of open faces. Suggestions would
+   not be possible. Rejected.
+3. **Everything directly in the database, including writes.** Fastest, but
+   risky: Immich updates change tables, and direct changes bypass Immich's own
+   follow-up work. Rejected.
 
-## Technik (Entscheidungen von Claude, nicht von Will vorgegeben)
+## Technology (decisions by Claude, not specified by Will)
 
-- **Server**: Python mit FastAPI; Datenbankzugriff mit psycopg.
-- **Oberfläche**: eine schlanke Webseite ohne Build-Schritt (HTML, CSS,
-  JavaScript), für Handy zuerst gestaltet, Deutsch.
-- **Gesichtsausschnitte**: Das Tool holt das Vorschaubild des Fotos über die
-  Immich-Schnittstelle und schneidet das Gesicht anhand der gespeicherten
-  Position aus (Pillow), mit etwas Rand; Ausschnitte werden zwischengespeichert.
-- **Eigener Speicher**: kleine SQLite-Datei in einem Volume für Übersprungenes
-  und die Rückgängig-Liste.
-- **Schreiben** ausschließlich über Immich:
-  - Einzelgesicht → Person: `PUT /api/faces/{gesichtId}` mit der Personen-ID
-  - Gruppe → Person: Gesichter der Gruppe der Zielperson zuweisen
-    (`PUT /api/people/{id}/reassign` bzw. Zusammenführen); welche Variante,
-    entscheidet der Bau danach, was sich sauber rückgängig machen lässt
-  - Neue Person: `POST /api/people`, Gruppe benennen: `PUT /api/people/{id}`
-- **Rückgängig**: Das Tool merkt sich vor jeder Zuordnung, welche Gesichter
-  wohin gehörten, und stellt diesen Zustand über die Schnittstelle wieder her.
-- **Immich-Versionen**: Tabellen- und Spaltennamen haben sich zwischen
-  Versionen geändert (z. B. `asset_faces` → `asset_face`). Das Tool erkennt
-  beim Start die vorhandene Form und meldet verständlich, wenn es sie nicht
-  kennt, statt falsche Daten zu zeigen.
-- **Auslieferung**: GitHub Actions baut das Image und legt es in der GitHub
-  Container Registry ab (`ghcr.io/mumblemood/immich-face-matcher`). Auf der NAS
-  genügt eine Compose-Datei.
+- **Server**: Python with FastAPI; database access with psycopg.
+- **Interface**: a lean web page without a build step (HTML, CSS, JavaScript),
+  designed phone-first.
+- **Face crops**: the tool fetches the photo's preview image through the Immich
+  API and crops the face using the stored position (Pillow), with some margin;
+  crops are cached.
+- **Own storage**: a small SQLite file in a volume for skipped entries, the undo
+  list and the relevance settings.
+- **Writing** exclusively through Immich:
+  - face → person: `PUT /api/faces/{personId}` with the face ID in the body
+  - group → person: every face of the group is moved individually, so the
+    previous state can be restored exactly
+  - new person: `POST /api/people`; naming a group: `PUT /api/people/{id}`
+- **Undo**: before each assignment the tool remembers which faces belonged
+  where and restores that state through the API. Immich cannot set a face back
+  to "no person", so an undone single face ends up in a fresh unnamed group.
+- **Immich versions**: table and column names have changed between versions
+  (`asset_faces` → `asset_face`; `personId` → `personGroupId` with people
+  attached to a `person_group`). The tool detects the layout at start-up and
+  reports clearly when it does not recognise it, instead of showing wrong data.
+- **Delivery**: GitHub Actions builds the image and publishes it to the GitHub
+  Container Registry (`ghcr.io/mumblemood/immich-face-matcher`). On the NAS a
+  Compose entry is all that is needed.
 
-## Einrichtung auf der NAS
+## Setup on the NAS
 
-Ein Dienst in einer Compose-Datei, im selben Docker-Netz wie Immichs Datenbank.
-Einstellungen als Umgebungsvariablen:
+One service in a Compose file, in the same Docker network as Immich's database.
+Settings as environment variables:
 
-| Variable | Bedeutung |
+| Variable | Meaning |
 |---|---|
-| `IMMICH_URL` | z. B. `http://immich-server:2283` |
-| `IMMICH_API_KEY` | API-Schlüssel aus Immich |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Zugang zu Immichs Postgres |
+| `IMMICH_URL` | e.g. `http://immich-server:2283` |
+| `IMMICH_API_KEY` | API key from Immich |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | access to Immich's Postgres |
 
-Empfohlen wird ein eigener Datenbank-Benutzer nur mit Leserechten; die README
-enthält die zwei SQL-Zeilen dafür. Die README führt Schritt für Schritt durch
-die Einrichtung, da Will mit Docker noch nicht routiniert ist.
+A dedicated read-only database user is recommended; the README contains the SQL
+lines. The README walks through the setup step by step, because Will is not yet
+routine with Docker.
 
 ## Tests
 
-- Automatische Tests für die Vorschlagslogik, die Reihenfolge der Warteschlange,
-  Überspringen und Rückgängig, gegen eine Test-Datenbank mit Beispieldaten und
-  eine nachgestellte Immich-Schnittstelle.
-- Der echte Lauf gegen Wills Immich lässt sich nur auf der NAS prüfen; dafür
-  gibt es eine kurze Checkliste in der README.
+- Automated tests for the suggestion logic, the order of the queue, skipping and
+  undo, against a test database with sample data (in both table layouts) and a
+  simulated Immich API.
+- Browser checks (Playwright) against a dev server with simulated data.
+- The real run against Will's Immich can only be checked on the NAS; the README
+  has a short checklist for it.
 
-## Dem Bau überlassen
+## Left to the build
 
-- Genaue Formel für Rangfolge und Prozentanzeige.
-- Wie viele Einträge vorab geladen werden.
-- Farben und Feinheiten der Gestaltung im beschriebenen Rahmen.
+- Exact formula for ranking and percentage display.
+- How many entries are loaded ahead.
+- Colours and design details within the described frame.
 
 ---
 
-## Nachtrag 30.12.2026: Handy-Ansicht und Relevanz-Filter
+## Addendum 30 Dec 2026: phone layout and relevance filter
 
-Von Will gewünscht, nachdem das Tool auf der NAS lief (17.898 offene Einträge).
+Requested by Will after the tool was running on the NAS (17,898 open entries).
 
-### Handy-Ansicht
+### Phone layout
 
-- Die Seite füllt genau den Bildschirm und scrollt als Ganzes nicht. Öffnet sich
-  die Tastatur, bleiben Eingabefeld und Trefferliste sichtbar; nichts springt.
-- Beispielgesichter stehen in **einer Zeile** (bis zu 6, seitlich wischbar).
-- Es werden **3 Vorschläge** gezeigt (vorher 5), Tasten `1`–`3`.
-- **Neue Person ohne Extra-Knopf:** Ein einziges Eingabefeld am unteren Rand
-  („Name suchen oder neu anlegen“). Beim Tippen ersetzen die Treffer die
-  Vorschläge; als letzte Zeile steht „＋ ‚Name‘ neu anlegen“, sofern es keine
-  Person mit genau diesem Namen gibt. Enter wählt die erste Zeile.
-- Unten fest: Eingabefeld und „Überspringen“.
-- Wird die Seite am Handy versehentlich im Desktop-Modus geladen, vergrößert
-  sie sich passend (Entscheidung von Claude).
+- The page fills exactly one screen and does not scroll as a whole. When the
+  keyboard opens, the input field and the list of matches stay visible; nothing
+  jumps.
+- Sample faces are shown in **one row** (up to 6, swipe sideways).
+- **3 suggestions** are shown (previously 5), keys `1`–`3`.
+- **New person without an extra button:** a single input field at the bottom
+  ("Search or add new"). While typing, matches replace the suggestions; the last
+  row reads "＋ Add 'name' as a new person" unless a person with exactly that
+  name exists. Enter picks the first row.
+- Fixed at the bottom: the input field and "Skip".
+- If a phone loads the page in desktop mode by mistake, the page enlarges itself
+  to fit (decision by Claude).
 
-### Relevanz-Filter
+### Relevance filter
 
-- Ein Zahnrad öffnet die Einstellungen: mindestens **N Fotos**, an mindestens
-  **N verschiedenen Tagen**, **mindestens X Monate** zwischen ältestem und
-  neuestem Foto der Gruppe.
-- Alle Kriterien müssen erfüllt sein; `0` schaltet ein Kriterium ab.
-  Voreinstellung: alles `0` (nichts ausgeblendet).
-- Nicht relevante Einträge werden nur ausgeblendet, nie verändert. Der Zähler
-  zeigt, wie viele ausgeblendet sind; ein Schalter in den Einstellungen blendet
-  sie ein.
-- Die Einstellung liegt auf der NAS und gilt für alle Geräte.
-- Ein Einzelgesicht zählt als 1 Foto an 1 Tag über 0 Monate.
-- Datum eines Fotos ist Immichs Aufnahmezeit (`localDateTime`).
-- „Übersprungene zeigen“ wandert ebenfalls in die Einstellungen.
+- A gear icon opens the settings: at least **N photos**, on at least **N
+  different days**, **at least X months** between the oldest and the newest
+  photo of the group.
+- All criteria must be met; `0` turns a criterion off. Default: all `0` (nothing
+  hidden).
+- Entries that are not relevant are only hidden, never changed. The counter
+  shows how many are hidden; a switch in the settings shows them.
+- The setting is stored on the NAS and applies to all devices.
+- A single face counts as 1 photo on 1 day over 0 months.
+- The date of a photo is Immich's capture time (`localDateTime`).
+- "Show skipped entries" also moves into the settings.
 
-Ansätze: Der Filter wird in der Datenbankabfrage angewendet (gewählt), nicht
-im Browser, weil der Browser immer nur wenige Einträge kennt und sonst weder
-Reihenfolge noch Zähler stimmen würden.
+Approaches: the filter is applied in the database query (chosen), not in the
+browser, because the browser only ever knows a few entries and neither the
+order nor the counter would be right otherwise.
+
+## Addendum 30 Dec 2026: languages and English documentation
+
+Requested by Will.
+
+- The interface is available in **English and German**. Further languages are
+  added as one more block of texts in `app/static/i18n.js`.
+- By default the language follows the browser; an unknown browser language
+  falls back to English. The settings offer "Automatic", "Deutsch" and
+  "English". The choice is stored per device in the browser (decision by
+  Claude: language is a matter of who is looking, unlike the relevance filter).
+- Error messages from the server carry a code, and the page translates them.
+  The German text remains in the response as a fallback and for the logs.
+- README, Compose example and this design document are in English.

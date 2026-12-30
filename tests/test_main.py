@@ -25,7 +25,7 @@ def client(fakes):
 @pytest.fixture
 def broken_client():
     def fail():
-        raise StartupError("Tabelle face_search fehlt")
+        raise StartupError("Tabelle face_search fehlt", code="db_missing_table", params={"table": "face_search"})
 
     return TestClient(create_app(fail))
 
@@ -148,9 +148,10 @@ def test_person_thumb(client, fakes):
 
 
 def test_startup_failure_reports_via_health(broken_client):                  # Review Focus 2
-    assert broken_client.get("/api/health").json() == {"ok": False, "error": "Tabelle face_search fehlt"}
+    expected = {"error": "Tabelle face_search fehlt", "code": "db_missing_table", "params": {"table": "face_search"}}
+    assert broken_client.get("/api/health").json() == {"ok": False, **expected}
     r = broken_client.get("/api/items")
-    assert r.status_code == 503 and r.json() == {"error": "Tabelle face_search fehlt"}
+    assert r.status_code == 503 and r.json() == expected
 
 
 def test_index_page_is_served(client):
@@ -225,3 +226,14 @@ def test_stats_report_how_many_are_hidden_by_the_filter(client, fakes):
     assert client.get("/api/stats").json() == {"groups": 2, "faces": 1, "total": 3, "skipped": 0, "hidden": 0}
     client.put("/api/settings", json={"min_photos": 2, "min_days": 0, "min_months": 0})
     assert client.get("/api/stats").json() == {"groups": 1, "faces": 0, "total": 1, "skipped": 0, "hidden": 2}
+
+
+def test_errors_carry_codes_for_translation(client, fakes):
+    fakes.api.fail_on = ("reassign_face", "f1")
+    r = client.post("/api/assign", json={"kind": "face", "id": "f1", "person_id": "anna"})
+    assert r.json()["code"] == "save_failed"
+    r = client.post("/api/new-person", json={"kind": "face", "id": "f2", "name": " "})
+    assert r.json()["code"] == "name_missing"
+    r = client.post("/api/assign", json={"kind": "unsinn", "id": "f1", "person_id": "anna"})
+    assert r.json()["code"] == "invalid_request"
+    assert client.get("/api/face/unbekannt/crop.jpg").json()["code"] == "image_missing"

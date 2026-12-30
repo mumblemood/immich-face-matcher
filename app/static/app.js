@@ -19,7 +19,7 @@ const el = {
   openSettings: $("open-settings"), settings: $("settings"), settingsForm: $("settings-form"),
   settingsCancel: $("settings-cancel"),
   minPhotos: $("min-photos"), minDays: $("min-days"), minMonths: $("min-months"),
-  includeSkipped: $("include-skipped"), includeIrrelevant: $("include-irrelevant"),
+  includeSkipped: $("include-skipped"), includeIrrelevant: $("include-irrelevant"), language: $("language"),
   lightbox: $("lightbox"), lightboxImg: $("lightbox-img"),
 };
 
@@ -46,7 +46,11 @@ const state = {
 };
 
 const key = (item) => `${item.kind}:${item.id}`;
-const number = (n) => n.toLocaleString("de-DE");
+const t = (k, params) => i18n.t(k, params);
+const number = (n) => i18n.number(n);
+
+i18n.load();
+i18n.apply();
 
 /* Lädt ein Handy die Seite im Desktop-Modus, ist das Fenster rechnerisch viel breiter als
    der Bildschirm und alles würde winzig. Dann wächst die Grundschrift und mit ihr die Seite. */
@@ -67,12 +71,18 @@ async function api(path, body, method) {
       body: JSON.stringify(body),
     });
   } catch (err) {
-    throw new Error("Keine Verbindung zum Face Matcher.");
+    throw new Error(t("err.offline"));
   }
   let data = null;
   try { data = await response.json(); } catch (err) { /* keine JSON-Antwort */ }
-  if (!response.ok) throw new Error((data && data.error) || `Fehler ${response.status}`);
+  if (!response.ok) throw new Error(errorText(data, response.status));
   return data;
+}
+
+/* Fehler kommen mit einem Code vom Server; der wird in die gewählte Sprache übersetzt. */
+function errorText(data, status) {
+  if (data && data.code && i18n.has(`err.${data.code}`)) return t(`err.${data.code}`, data.params || {});
+  return (data && data.error) || t("err.http", { status });
 }
 
 function showNotice(text) {
@@ -86,7 +96,11 @@ function image(src, alt) {
   const img = document.createElement("img");
   img.alt = alt;
   img.decoding = "async";
-  img.addEventListener("error", () => img.parentElement && img.parentElement.classList.add("missing"));
+  img.addEventListener("error", () => {
+    if (!img.parentElement) return;
+    img.parentElement.classList.add("missing");
+    img.parentElement.dataset.missing = t("face.missing");
+  });
   img.src = src;
   return img;
 }
@@ -145,7 +159,7 @@ function renderCount() {
   el.count.textContent = state.total === null ? "…" : number(Math.max(0, state.total));
   const showHidden = state.hidden > 0 && !state.includeIrrelevant;
   el.hiddenCount.hidden = !showHidden;
-  if (showHidden) el.hiddenCount.textContent = `${number(state.hidden)} ausgeblendet`;
+  if (showHidden) el.hiddenCount.textContent = t("count.hidden", { n: number(state.hidden) });
 }
 
 function row(label, onPick, { thumb = null, percent, index, plus = false } = {}) {
@@ -198,7 +212,7 @@ function choices() {
   }));
   const exact = state.searchResults.some((p) => p.name.trim().toLowerCase() === text.toLowerCase());
   if (text && !exact) {
-    hits.push({ label: `„${text}“ neu anlegen`, plus: true, pick: () => createPerson(text) });
+    hits.push({ label: t("search.create", { name: text }), plus: true, pick: () => createPerson(text) });
   }
   return hits;
 }
@@ -208,7 +222,6 @@ function renderPeople() {
   el.suggestions.replaceChildren(...list.map((c) => row(c.label, c.pick, c)));
   el.suggestions.scrollTop = 0;
   el.noSuggestions.hidden = list.length > 0;
-  el.noSuggestions.textContent = "Keine passende Person gefunden. Tipp unten einen Namen ein, um zu suchen oder eine neue Person anzulegen.";
 }
 
 let shownKey = null;
@@ -227,16 +240,12 @@ function render() {
     if (!busy) {
       const skipped = state.includeSkipped ? 0 : state.skipped;
       const hidden = state.includeIrrelevant ? 0 : state.hidden;
-      el.doneTitle.textContent = skipped || hidden ? "Fast fertig" : "Alles erledigt";
-      el.doneText.textContent = skipped || hidden
-        ? "Alles andere ist zugeordnet."
-        : "Es gibt keine offenen Gesichter mehr.";
+      el.doneTitle.textContent = t(skipped || hidden ? "done.almost" : "done.all");
+      el.doneText.textContent = t(skipped || hidden ? "done.rest" : "done.none");
       el.showSkipped.hidden = !skipped;
-      el.showSkipped.textContent = skipped === 1
-        ? "1 übersprungenen Eintrag ansehen" : `${number(skipped)} übersprungene Einträge ansehen`;
+      el.showSkipped.textContent = t(skipped === 1 ? "done.skipped.one" : "done.skipped.many", { n: number(skipped) });
       el.showHidden.hidden = !hidden;
-      el.showHidden.textContent = hidden === 1
-        ? "1 ausgeblendeten Eintrag ansehen" : `${number(hidden)} ausgeblendete Einträge ansehen`;
+      el.showHidden.textContent = t(hidden === 1 ? "done.hidden.one" : "done.hidden.many", { n: number(hidden) });
     }
     refill();
     return;
@@ -256,8 +265,8 @@ function render() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "face";
-      button.title = "Ganzes Foto zeigen";
-      button.append(image(cropUrl(sample.face_id), "Gesicht"));
+      button.title = t("face.title");
+      button.append(image(cropUrl(sample.face_id), t("face.alt")));
       button.addEventListener("click", () => openLightbox(sample.face_id));
       return button;
     }));
@@ -265,8 +274,8 @@ function render() {
     void el.faces.offsetWidth;          // Animation neu starten
     el.faces.classList.add("enter");
     el.faceLabel.textContent = isGroup
-      ? (item.face_count === 1 ? "Gruppe mit 1 Gesicht" : `Gruppe mit ${number(item.face_count)} Gesichtern`)
-      : "Einzelnes Gesicht";
+      ? t(item.face_count === 1 ? "group.one" : "group.many", { n: number(item.face_count) })
+      : t("face.single");
     resetSearch();
   }
   renderPeople();
@@ -291,7 +300,7 @@ function submit(item, path, body) {
 
   const generation = state.generation;
   const saving = api(path, body).then(() => true, (err) => {
-    showNotice(`Nicht gespeichert: ${err.message}`);
+    showNotice(t("notice.notSaved", { message: err.message }));
     if (generation === state.generation && !state.queue.some((i) => key(i) === k)) state.queue.unshift(item);
     if (state.total !== null) state.total += 1;
     return false;
@@ -351,12 +360,12 @@ async function undo() {
     await Promise.all([...state.pending.values()]);
     const result = await api("/api/undo", {});
     if (!result.undone) {
-      showNotice("Nichts zum Zurücknehmen.");
+      showNotice(t("notice.nothingToUndo"));
       return;
     }
     await rebuild(result.reopened ? `${result.reopened.kind}:${result.reopened.id}` : null);
   } catch (err) {
-    showNotice(`Zurücknehmen fehlgeschlagen: ${err.message}`);
+    showNotice(t("notice.undoFailed", { message: err.message }));
   } finally {
     state.undoing = false;
     el.undo.disabled = false;
@@ -403,6 +412,8 @@ function openSettings() {
   el.minMonths.value = state.relevance.min_months;
   el.includeSkipped.checked = state.includeSkipped;
   el.includeIrrelevant.checked = state.includeIrrelevant;
+  el.language.replaceChildren(...[["auto", t("settings.languageAuto")], ...Object.entries(LANGUAGE_NAMES)]
+    .map(([value, label]) => new Option(label, value, false, value === i18n.choice)));
   el.settings.showModal();
 }
 
@@ -416,12 +427,16 @@ async function saveSettings(event) {
   try {
     state.relevance = await api("/api/settings", wanted, "PUT");
   } catch (err) {
-    showNotice(`Einstellungen nicht gespeichert: ${err.message}`);
+    showNotice(t("notice.settingsFailed", { message: err.message }));
     el.settings.close();
     return;
   }
   state.includeSkipped = el.includeSkipped.checked;
   state.includeIrrelevant = el.includeIrrelevant.checked;
+  if (el.language.value !== i18n.choice) {
+    i18n.set(el.language.value);
+    i18n.apply();
+  }
   el.settings.close();
   await rebuild();
 }
@@ -485,10 +500,10 @@ document.addEventListener("keydown", (event) => {
 async function start() {
   try {
     const health = await api("/api/health");
-    if (!health.ok) throw new Error(health.error);
+    if (!health.ok) throw new Error(errorText(health, 503));
     state.relevance = await api("/api/settings");
   } catch (err) {
-    el.notice.textContent = `${err.message} Die Seite versucht es gleich noch einmal.`;
+    el.notice.textContent = t("notice.retrying", { message: err.message });
     el.notice.hidden = false;
     el.undo.hidden = true;
     el.openSettings.hidden = true;

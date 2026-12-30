@@ -4,8 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.errors import CodedError
 
-class ConfigError(Exception):
+
+class ConfigError(CodedError):
     pass
 
 
@@ -25,12 +27,12 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     def need(name: str) -> str:
         value = (env.get(name) or "").strip()
         if not value:
-            raise ConfigError(f"Umgebungsvariable {name} fehlt")
+            raise ConfigError(f"Umgebungsvariable {name} fehlt", "config_missing", {"name": name})
         return value
 
     port = (env.get("DB_PORT") or "5432").strip()
     if not port.isdigit():
-        raise ConfigError("Umgebungsvariable DB_PORT muss eine Zahl sein")
+        raise ConfigError("Umgebungsvariable DB_PORT muss eine Zahl sein", "config_invalid", {"name": "DB_PORT"})
     return Settings(
         immich_url=need("IMMICH_URL").rstrip("/"),
         immich_api_key=need("IMMICH_API_KEY"),
